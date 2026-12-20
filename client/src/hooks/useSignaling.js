@@ -8,6 +8,7 @@ export function useSignaling() {
   const pendingMessageRef = useRef(null);
   const intentionalCloseRef = useRef(false);
   const hasErrorRef = useRef(false);
+  const listenersRef = useRef(new Set());
 
   const [status, setStatus] = useState("disconnected");
   const [roomCode, setRoomCode] = useState(null);
@@ -19,6 +20,32 @@ export function useSignaling() {
   const setErrorState = useCallback((nextError) => {
     hasErrorRef.current = Boolean(nextError);
     setError(nextError);
+  }, []);
+
+  const emitEvent = useCallback((event) => {
+    for (const listener of listenersRef.current) {
+      try {
+        listener(event);
+      } catch (err) {
+        console.error("[signaling] Listener error:", err);
+      }
+    }
+  }, []);
+
+  const subscribeSignaling = useCallback((listener) => {
+    listenersRef.current.add(listener);
+    return () => {
+      listenersRef.current.delete(listener);
+    };
+  }, []);
+
+  const sendSignal = useCallback((payload) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      return false;
+    }
+    ws.send(JSON.stringify({ type: "signal", payload }));
+    return true;
   }, []);
 
   const resetRoomState = useCallback(() => {
@@ -64,6 +91,11 @@ export function useSignaling() {
           setExpiresAt(message.expiresAt ?? null);
           setPeerCount(1);
           setStatus("waiting");
+          emitEvent({
+            type: "room-created",
+            roomCode: message.roomCode,
+            expiresAt: message.expiresAt ?? null,
+          });
           break;
 
         case "room-joined":
@@ -73,21 +105,38 @@ export function useSignaling() {
           setExpiresAt(message.expiresAt ?? null);
           setPeerCount(message.peerCount ?? 2);
           setStatus((message.peerCount ?? 2) >= 2 ? "connected" : "waiting");
+          emitEvent({
+            type: "room-joined",
+            roomCode: message.roomCode,
+            peerCount: message.peerCount ?? 2,
+            expiresAt: message.expiresAt ?? null,
+          });
           break;
 
         case "peer-joined":
           setErrorState(null);
           setPeerCount(message.peerCount ?? 2);
           setStatus("connected");
+          emitEvent({
+            type: "peer-joined",
+            peerCount: message.peerCount ?? 2,
+          });
           break;
 
         case "peer-left":
           setPeerCount(message.peerCount ?? 1);
           setStatus("waiting");
+          emitEvent({
+            type: "peer-left",
+            peerCount: message.peerCount ?? 1,
+          });
           break;
 
         case "signal":
-          // Reserved for Day 2 WebRTC SDP/ICE relay.
+          emitEvent({
+            type: "signal",
+            payload: message.payload,
+          });
           break;
 
         case "error":
@@ -98,6 +147,7 @@ export function useSignaling() {
           setStatus("error");
           if (message.code === "ROOM_EXPIRED") {
             resetRoomState();
+            emitEvent({ type: "room-closed", reason: "ROOM_EXPIRED" });
           }
           break;
 
@@ -105,7 +155,7 @@ export function useSignaling() {
           break;
       }
     },
-    [resetRoomState, setErrorState]
+    [emitEvent, resetRoomState, setErrorState]
   );
 
   const sendMessage = useCallback(
@@ -175,12 +225,13 @@ export function useSignaling() {
           return;
         }
         resetRoomState();
+        emitEvent({ type: "room-closed", reason: "DISCONNECTED" });
         if (!hasErrorRef.current) {
           setStatus("disconnected");
         }
       });
     },
-    [closeSocket, handleServerMessage, resetRoomState, setErrorState]
+    [closeSocket, emitEvent, handleServerMessage, resetRoomState, setErrorState]
   );
 
   const createRoom = useCallback(() => {
@@ -212,7 +263,8 @@ export function useSignaling() {
     resetRoomState();
     setErrorState(null);
     setStatus("disconnected");
-  }, [closeSocket, resetRoomState, roomCode, setErrorState]);
+    emitEvent({ type: "room-closed", reason: "LEFT" });
+  }, [closeSocket, emitEvent, resetRoomState, roomCode, setErrorState]);
 
   useEffect(() => {
     return () => {
@@ -231,5 +283,7 @@ export function useSignaling() {
     createRoom,
     joinRoom,
     leaveRoom,
+    sendSignal,
+    subscribeSignaling,
   };
 }

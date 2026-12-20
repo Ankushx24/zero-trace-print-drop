@@ -6,10 +6,10 @@ import {
   Clock,
   Copy,
   Link2,
-  Lock,
   LogOut,
   Monitor,
   Printer,
+  Radio,
   ShieldCheck,
   Smartphone,
   Users,
@@ -17,6 +17,8 @@ import {
   WifiOff,
 } from "lucide-react";
 import { useSignaling } from "./hooks/useSignaling.js";
+import { useWebRTC } from "./hooks/useWebRTC.js";
+import { TransferWorkspace } from "./components/TransferWorkspace.jsx";
 
 const STATUS_META = {
   disconnected: {
@@ -91,7 +93,24 @@ export default function App() {
     createRoom,
     joinRoom,
     leaveRoom,
+    sendSignal,
+    subscribeSignaling,
   } = useSignaling();
+
+  const {
+    cryptoAvailable,
+    iceState,
+    channelOpen,
+    webrtcError,
+    transfer,
+    sentFiles,
+    receivedFiles,
+    sendFile,
+    cancelTransfer,
+    getPreviewUrl,
+    wipeReceivedFile,
+    wipeAllReceivedFiles,
+  } = useWebRTC({ sendSignal, subscribeSignaling });
 
   useEffect(() => {
     if (!expiresAt) return undefined;
@@ -114,6 +133,48 @@ export default function App() {
 
   const statusMeta = STATUS_META[status] || STATUS_META.disconnected;
   const StatusIcon = statusMeta.icon;
+
+  const p2pMeta = channelOpen
+    ? {
+        label: "P2P Ready",
+        detail: "ICE connected · DC open",
+        classes: "bg-emerald-50 text-emerald-800 border-emerald-200",
+        dot: "bg-emerald-500",
+      }
+    : iceState === "connecting"
+      ? {
+          label: "P2P Connecting",
+          detail: "ICE negotiating",
+          classes: "bg-amber-50 text-amber-800 border-amber-200",
+          dot: "bg-amber-500 animate-pulse",
+        }
+      : iceState === "failed"
+        ? {
+            label: "P2P Failed",
+            detail: "ICE failed",
+            classes: "bg-rose-50 text-rose-800 border-rose-200",
+            dot: "bg-rose-500",
+          }
+        : iceState === "disconnected"
+          ? {
+              label: "P2P Disconnected",
+              detail: "ICE disconnected",
+              classes: "bg-amber-50 text-amber-800 border-amber-200",
+              dot: "bg-amber-500",
+            }
+          : iceState === "connected"
+            ? {
+                label: "ICE Connected",
+                detail: "DC opening",
+                classes: "bg-blue-50 text-blue-800 border-blue-200",
+                dot: "bg-blue-500 animate-pulse",
+              }
+            : {
+                label: "P2P Idle",
+                detail: "DC closed",
+                classes: "bg-slate-100 text-slate-700 border-slate-200",
+                dot: "bg-slate-400",
+              };
 
   const handleCopy = async (value, field) => {
     if (!value) return;
@@ -175,14 +236,29 @@ export default function App() {
             </div>
           </div>
 
-          <div
-            className={`inline-flex w-fit items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-medium ${statusMeta.classes}`}
-            role="status"
-            aria-live="polite"
-          >
-            <span className={`h-2 w-2 rounded-full ${statusMeta.dot}`} />
-            <StatusIcon className="h-4 w-4" />
-            <span>{statusMeta.label}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${statusMeta.classes}`}
+              role="status"
+              aria-live="polite"
+            >
+              <span className={`h-2 w-2 rounded-full ${statusMeta.dot}`} />
+              <StatusIcon className="h-3.5 w-3.5" />
+              <span>Signaling: {statusMeta.label}</span>
+            </div>
+
+            <div
+              className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${p2pMeta.classes}`}
+              role="status"
+              aria-live="polite"
+              title={p2pMeta.detail}
+            >
+              <span className={`h-2 w-2 rounded-full ${p2pMeta.dot}`} />
+              <Radio className="h-3.5 w-3.5" />
+              <span>
+                {p2pMeta.label} ({p2pMeta.detail})
+              </span>
+            </div>
           </div>
         </header>
 
@@ -456,24 +532,21 @@ export default function App() {
             </div>
           </div>
 
-          {/* Day 2 Placeholder Card */}
-          <section
-            aria-disabled="true"
-            className="flex items-center gap-3.5 rounded-2xl border border-dashed border-slate-300 bg-slate-100/70 px-5 py-4 text-slate-500"
-          >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-200/80 text-slate-500">
-              <Lock className="h-4 w-4" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-slate-600">
-                File transfer engine unlocks on Day 2 (Native WebRTC DataChannel)
-              </p>
-              <p className="text-xs text-slate-500">
-                Day 1 verifies live WebSocket signaling, QR pairing, and room
-                presence only.
-              </p>
-            </div>
-          </section>
+          {/* Day 2 Live P2P File Transfer Workspace */}
+          <TransferWorkspace
+            activeTab={activeTab}
+            cryptoAvailable={cryptoAvailable}
+            channelOpen={channelOpen}
+            webrtcError={webrtcError}
+            transfer={transfer}
+            sentFiles={sentFiles}
+            receivedFiles={receivedFiles}
+            onSendFile={sendFile}
+            onCancelTransfer={cancelTransfer}
+            onGetPreviewUrl={getPreviewUrl}
+            onWipeFile={wipeReceivedFile}
+            onWipeAll={wipeAllReceivedFiles}
+          />
         </main>
 
         {/* Footer */}

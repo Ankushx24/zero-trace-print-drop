@@ -1,0 +1,597 @@
+import { useRef, useState } from "react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Eye,
+  FileText,
+  Image as ImageIcon,
+  Info,
+  Loader2,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  UploadCloud,
+  X,
+  XCircle,
+} from "lucide-react";
+import {
+  MAX_FILE_SIZE_BYTES,
+  formatBytes,
+  formatEta,
+  formatSpeed,
+  shortHash,
+  validateFileForTransfer,
+} from "../utils/transferProtocol.js";
+import { FilePreviewModal } from "./FilePreviewModal.jsx";
+
+function isPreviewable(file) {
+  if (!file) return false;
+  if (typeof file.mimeType === "string" && file.mimeType.startsWith("image/")) {
+    return true;
+  }
+  if (file.mimeType === "application/pdf") return true;
+  return typeof file.name === "string" && file.name.toLowerCase().endsWith(".pdf");
+}
+
+function FileTypeIcon({ mimeType, name }) {
+  const isImage = typeof mimeType === "string" && mimeType.startsWith("image/");
+  if (isImage) {
+    return <ImageIcon className="h-4 w-4 text-sky-600" />;
+  }
+  const isPdf =
+    mimeType === "application/pdf" ||
+    (typeof name === "string" && name.toLowerCase().endsWith(".pdf"));
+  if (isPdf) {
+    return <FileText className="h-4 w-4 text-rose-600" />;
+  }
+  return <FileText className="h-4 w-4 text-slate-500" />;
+}
+
+function AckBadge({ status }) {
+  switch (status) {
+    case "verified":
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+          <ShieldCheck className="h-3.5 w-3.5" />
+          SHA-256 Verified
+        </span>
+      );
+    case "mismatch":
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-medium text-rose-700">
+          <AlertTriangle className="h-3.5 w-3.5" />
+          Hash Mismatch
+        </span>
+      );
+    case "cancelled":
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
+          <XCircle className="h-3.5 w-3.5" />
+          Cancelled
+        </span>
+      );
+    case "error":
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-medium text-rose-700">
+          <AlertCircle className="h-3.5 w-3.5" />
+          Error
+        </span>
+      );
+    case "awaiting-ack":
+    default:
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
+          <Clock className="h-3.5 w-3.5" />
+          Awaiting Verification
+        </span>
+      );
+  }
+}
+
+function ProgressCard({ transfer, onCancel }) {
+  if (!transfer) return null;
+
+  const isActive =
+    transfer.status === "hashing" ||
+    transfer.status === "sending" ||
+    transfer.status === "receiving" ||
+    transfer.status === "verifying";
+
+  const statusLabel = {
+    hashing: "Computing SHA-256…",
+    sending: "Sending over DataChannel…",
+    receiving: "Receiving chunks in RAM…",
+    verifying: "Verifying SHA-256 integrity…",
+    completed: transfer.error ? "Completed with warning" : "Transfer complete",
+    cancelled: "Transfer cancelled",
+    error: "Transfer failed",
+  }[transfer.status] || transfer.status;
+
+  const barColor =
+    transfer.status === "error" || (transfer.status === "completed" && transfer.error)
+      ? "bg-rose-500"
+      : transfer.status === "cancelled"
+        ? "bg-slate-400"
+        : transfer.status === "completed"
+          ? "bg-emerald-500"
+          : "bg-slate-900";
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-slate-900">
+            {transfer.fileName}
+          </p>
+          <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-600">
+            {isActive ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : transfer.status === "completed" && !transfer.error ? (
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+            ) : (
+              <AlertCircle className="h-3.5 w-3.5 text-rose-500" />
+            )}
+            <span>{statusLabel}</span>
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <span className="font-mono text-sm font-semibold text-slate-900">
+            {transfer.percent}%
+          </span>
+          {isActive && transfer.status !== "verifying" && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
+            >
+              <X className="h-3.5 w-3.5" />
+              Cancel
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-200">
+        <div
+          className={`h-full rounded-full transition-all duration-150 ${barColor}`}
+          style={{ width: `${transfer.percent}%` }}
+        />
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+        <span className="font-mono">
+          {formatBytes(transfer.bytesTransferred)} / {formatBytes(transfer.totalBytes)}
+        </span>
+        <div className="flex items-center gap-3 font-mono">
+          <span>{formatSpeed(transfer.speedBps)}</span>
+          <span>ETA: {formatEta(transfer.etaSec)}</span>
+        </div>
+      </div>
+
+      {transfer.error && (
+        <p className="mt-2 text-xs font-medium text-rose-600">{transfer.error}</p>
+      )}
+    </div>
+  );
+}
+
+export function TransferWorkspace({
+  activeTab,
+  cryptoAvailable,
+  channelOpen,
+  webrtcError,
+  transfer,
+  sentFiles,
+  receivedFiles,
+  onSendFile,
+  onCancelTransfer,
+  onGetPreviewUrl,
+  onWipeFile,
+  onWipeAll,
+}) {
+  const fileInputRef = useRef(null);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [selectionError, setSelectionError] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [previewState, setPreviewState] = useState(null);
+
+  const isTransferActive =
+    transfer &&
+    (transfer.status === "hashing" ||
+      transfer.status === "sending" ||
+      transfer.status === "receiving" ||
+      transfer.status === "verifying");
+
+  const handleFileSelection = (file) => {
+    if (!file) return;
+    const validation = validateFileForTransfer(file);
+    if (!validation.ok) {
+      setSelectedFile(null);
+      setSelectionError(validation.message);
+      return;
+    }
+    setSelectedFile(file);
+    setSelectionError(null);
+  };
+
+  const handleDrop = (event) => {
+    event.preventDefault();
+    setIsDragging(false);
+    const file = event.dataTransfer?.files?.[0];
+    handleFileSelection(file);
+  };
+
+  const handleSendClick = async () => {
+    if (!selectedFile) return;
+    const result = await onSendFile(selectedFile);
+    if (result?.ok) {
+      setSelectedFile(null);
+      setSelectionError(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    } else if (result?.error) {
+      setSelectionError(result.error);
+    }
+  };
+
+  const handleOpenPreview = (file) => {
+    const url = onGetPreviewUrl(file.transferId);
+    if (!url) return;
+    setPreviewState({ file, url });
+  };
+
+  const handleWipeSingle = (transferId) => {
+    if (previewState?.file?.transferId === transferId) {
+      setPreviewState(null);
+    }
+    onWipeFile(transferId);
+  };
+
+  const handleWipeAllClick = () => {
+    setPreviewState(null);
+    onWipeAll();
+  };
+
+  const canSend =
+    Boolean(selectedFile) &&
+    channelOpen &&
+    cryptoAvailable &&
+    !isTransferActive;
+
+  return (
+    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-3.5">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">
+            P2P File Transfer Engine
+          </h2>
+          <p className="text-xs text-slate-500">
+            Native WebRTC DataChannel · 16 KiB chunks · End-to-end SHA-256
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600">
+          <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+          RAM-only · No server uploads
+        </span>
+      </div>
+
+      <div className="space-y-4 p-5 sm:p-6">
+        {/* Secure Context Warning */}
+        {!cryptoAvailable && (
+          <div
+            className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 sm:text-sm"
+            role="alert"
+          >
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <div>
+              <p className="font-semibold">Secure context required for SHA-256</p>
+              <p className="mt-0.5 text-amber-800">
+                <code>window.crypto.subtle</code> is unavailable (e.g., plain HTTP
+                on a non-localhost LAN IP). Open the app via{" "}
+                <code>http://localhost:5173</code> or HTTPS to hash and transfer
+                files safely.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* WebRTC Error Banner */}
+        {webrtcError && (
+          <div
+            className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 sm:text-sm"
+            role="alert"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+            <span>{webrtcError}</span>
+          </div>
+        )}
+
+        {/* Send Mode */}
+        {activeTab === "send" && (
+          <div className="space-y-5">
+            {/* Drag & Drop Picker */}
+            <div
+              onDragOver={(event) => {
+                event.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+              onClick={() => fileInputRef.current?.click()}
+              className={`cursor-pointer rounded-2xl border-2 border-dashed px-5 py-7 text-center transition ${
+                isDragging
+                  ? "border-slate-900 bg-slate-100"
+                  : "border-slate-300 bg-slate-50/70 hover:border-slate-400 hover:bg-slate-50"
+              }`}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                className="sr-only"
+                onChange={(event) =>
+                  handleFileSelection(event.target.files?.[0])
+                }
+              />
+              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-white text-slate-700 shadow-xs ring-1 ring-slate-200">
+                <UploadCloud className="h-5 w-5" />
+              </div>
+              <p className="text-sm font-semibold text-slate-900">
+                Drop a file here or click to browse
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                PDF, images, or documents up to {formatBytes(MAX_FILE_SIZE_BYTES)}{" "}
+                (in-memory cap)
+              </p>
+            </div>
+
+            {selectionError && (
+              <p className="text-xs font-medium text-rose-600" role="alert">
+                {selectionError}
+              </p>
+            )}
+
+            {/* Selected File Card + Send Button */}
+            {selectedFile && (
+              <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100">
+                    <FileTypeIcon
+                      mimeType={selectedFile.type}
+                      name={selectedFile.name}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <p
+                      className="truncate text-sm font-medium text-slate-900"
+                      title={selectedFile.name}
+                    >
+                      {selectedFile.name}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {formatBytes(selectedFile.size)} ·{" "}
+                      {selectedFile.type || "application/octet-stream"}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedFile(null);
+                      setSelectionError(null);
+                      if (fileInputRef.current) fileInputRef.current.value = "";
+                    }}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                  >
+                    Clear
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendClick}
+                    disabled={!canSend}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    Send File
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {!channelOpen && (
+              <p className="text-xs text-slate-500">
+                Join a room from the panel above to open the direct WebRTC
+                DataChannel before sending.
+              </p>
+            )}
+
+            {/* Active Send Progress */}
+            {transfer && transfer.direction === "send" && (
+              <ProgressCard transfer={transfer} onCancel={onCancelTransfer} />
+            )}
+
+            {/* Sent History */}
+            {sentFiles.length > 0 && (
+              <div className="space-y-2.5">
+                <h3 className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                  Sent This Session ({sentFiles.length})
+                </h3>
+                <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+                  {sentFiles.map((item) => (
+                    <li
+                      key={item.transferId}
+                      className="flex flex-col gap-2 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <FileTypeIcon mimeType={item.mimeType} name={item.name} />
+                        <div className="min-w-0">
+                          <p
+                            className="truncate text-sm font-medium text-slate-900"
+                            title={item.name}
+                          >
+                            {item.name}
+                          </p>
+                          <p className="font-mono text-xs text-slate-500">
+                            {formatBytes(item.size)} · SHA-256:{" "}
+                            {shortHash(item.sha256)}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="shrink-0">
+                        <AckBadge status={item.ackStatus} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Receive Mode */}
+        {activeTab === "receive" && (
+          <div className="space-y-5">
+            {/* Incoming Progress */}
+            {transfer && transfer.direction === "receive" && (
+              <ProgressCard transfer={transfer} onCancel={onCancelTransfer} />
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                Received in Memory ({receivedFiles.length})
+              </h3>
+              {receivedFiles.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleWipeAllClick}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Wipe All
+                </button>
+              )}
+            </div>
+
+            {receivedFiles.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-8 text-center">
+                <p className="text-sm font-medium text-slate-700">
+                  {channelOpen
+                    ? "DataChannel open — ready to receive files"
+                    : "Waiting for peer DataChannel connection"}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Incoming files stay strictly in React RAM with no auto-download,
+                  localStorage, or IndexedDB persistence.
+                </p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+                {receivedFiles.map((file) => {
+                  const canPreview = isPreviewable(file);
+                  return (
+                    <li
+                      key={file.transferId}
+                      className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
+                        <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 sm:mt-0">
+                          <FileTypeIcon
+                            mimeType={file.mimeType}
+                            name={file.name}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <p
+                            className="truncate text-sm font-medium text-slate-900"
+                            title={file.name}
+                          >
+                            {file.name}
+                          </p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                            <span className="font-mono">
+                              {formatBytes(file.size)}
+                            </span>
+                            <span>·</span>
+                            <span className="font-mono">
+                              SHA-256: {shortHash(file.computedSha256)}
+                            </span>
+                            {file.verified ? (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">
+                                <ShieldCheck className="h-3 w-3" />
+                                Verified
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 font-medium text-rose-700">
+                                <AlertTriangle className="h-3 w-3" />
+                                Hash Mismatch
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        {canPreview && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenPreview(file)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            Preview
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleWipeSingle(file.transferId)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Wipe from Memory
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {/* Honest STUN-only caveat */}
+        <p className="flex items-start gap-1.5 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-500">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+          <span>
+            Uses public STUN servers only (<code>stun.l.google.com</code>).
+            Restrictive symmetric NATs/firewalls may require a TURN relay
+            (planned for Day 3).
+          </span>
+        </p>
+      </div>
+
+      {previewState && (
+        <FilePreviewModal
+          file={previewState.file}
+          previewUrl={previewState.url}
+          onClose={() => setPreviewState(null)}
+          onWipe={handleWipeSingle}
+        />
+      )}
+    </section>
+  );
+}

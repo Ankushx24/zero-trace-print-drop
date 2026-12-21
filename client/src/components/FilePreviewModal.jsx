@@ -35,7 +35,7 @@ export function FilePreviewModal({ file, previewUrl, onClose, onWipe }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-xs sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-xs print:hidden sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="preview-modal-title"
@@ -134,7 +134,7 @@ export function FilePreviewModal({ file, previewUrl, onClose, onWipe }) {
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-500 sm:px-5">
           <span>Held strictly in browser RAM · No auto-download</span>
-          <span>Print-only CSS sandbox &amp; A4 ID layout arrive on Day 3</span>
+          <span>Use &ldquo;Print-Only&rdquo; for isolated printing &amp; auto-wipe</span>
         </div>
       </div>
     </div>

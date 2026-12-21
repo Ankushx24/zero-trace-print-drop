@@ -4,11 +4,13 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  CreditCard,
   Eye,
   FileText,
   Image as ImageIcon,
   Info,
   Loader2,
+  Printer,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -26,6 +28,8 @@ import {
   validateFileForTransfer,
 } from "../utils/transferProtocol.js";
 import { FilePreviewModal } from "./FilePreviewModal.jsx";
+import { PrintSandboxModal } from "./PrintSandboxModal.jsx";
+import { IdCardComposer } from "./IdCardComposer.jsx";
 
 function isPreviewable(file) {
   if (!file) return false;
@@ -183,6 +187,7 @@ export function TransferWorkspace({
   activeTab,
   cryptoAvailable,
   channelOpen,
+  turnConfigured = false,
   webrtcError,
   transfer,
   sentFiles,
@@ -198,6 +203,8 @@ export function TransferWorkspace({
   const [selectionError, setSelectionError] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [previewState, setPreviewState] = useState(null);
+  const [printState, setPrintState] = useState(null);
+  const [idComposerOpen, setIdComposerOpen] = useState(false);
 
   const isTransferActive =
     transfer &&
@@ -245,15 +252,26 @@ export function TransferWorkspace({
     setPreviewState({ file, url });
   };
 
+  const handleOpenPrint = (file) => {
+    const url = onGetPreviewUrl(file.transferId);
+    if (!url) return;
+    setPreviewState(null);
+    setPrintState({ file, url });
+  };
+
   const handleWipeSingle = (transferId) => {
     if (previewState?.file?.transferId === transferId) {
       setPreviewState(null);
+    }
+    if (printState?.file?.transferId === transferId) {
+      setPrintState(null);
     }
     onWipeFile(transferId);
   };
 
   const handleWipeAllClick = () => {
     setPreviewState(null);
+    setPrintState(null);
     onWipeAll();
   };
 
@@ -475,16 +493,26 @@ export function TransferWorkspace({
               <h3 className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
                 Received in Memory ({receivedFiles.length})
               </h3>
-              {receivedFiles.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={handleWipeAllClick}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                  onClick={() => setIdComposerOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-50"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Wipe All
+                  <CreditCard className="h-3.5 w-3.5" />
+                  ID Card Sheet (A4)
                 </button>
-              )}
+                {receivedFiles.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleWipeAllClick}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Wipe All
+                  </button>
+                )}
+              </div>
             </div>
 
             {receivedFiles.length === 0 ? (
@@ -547,14 +575,24 @@ export function TransferWorkspace({
 
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
                         {canPreview && (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenPreview(file)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            Preview
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPreview(file)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              Preview
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPrint(file)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-900 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800"
+                            >
+                              <Printer className="h-3.5 w-3.5" />
+                              Print-Only
+                            </button>
+                          </>
                         )}
                         <button
                           type="button"
@@ -573,13 +611,13 @@ export function TransferWorkspace({
           </div>
         )}
 
-        {/* Honest STUN-only caveat */}
+        {/* Honest STUN/TURN note */}
         <p className="flex items-start gap-1.5 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-500">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
           <span>
-            Uses public STUN servers only (<code>stun.l.google.com</code>).
-            Restrictive symmetric NATs/firewalls may require a TURN relay
-            (planned for Day 3).
+            {turnConfigured
+              ? "Public STUN plus a configured TURN relay are active. Check the status pill badge after pairing to see host (Same LAN), srflx (STUN Direct), or relay (TURN Relay)."
+              : "Using public STUN servers only (stun.l.google.com). Restrictive symmetric NATs may require optional VITE_TURN_* env vars (see deploy/docker-compose.turn.yml)."}
           </span>
         </p>
       </div>
@@ -590,6 +628,24 @@ export function TransferWorkspace({
           previewUrl={previewState.url}
           onClose={() => setPreviewState(null)}
           onWipe={handleWipeSingle}
+        />
+      )}
+
+      {printState && (
+        <PrintSandboxModal
+          file={printState.file}
+          previewUrl={printState.url}
+          onClose={() => setPrintState(null)}
+          onWipe={handleWipeSingle}
+        />
+      )}
+
+      {idComposerOpen && (
+        <IdCardComposer
+          receivedFiles={receivedFiles}
+          onGetPreviewUrl={onGetPreviewUrl}
+          onWipeFile={handleWipeSingle}
+          onClose={() => setIdComposerOpen(false)}
         />
       )}
     </section>

@@ -19,6 +19,7 @@ import {
 import { useSignaling } from "./hooks/useSignaling.js";
 import { useWebRTC } from "./hooks/useWebRTC.js";
 import { TransferWorkspace } from "./components/TransferWorkspace.jsx";
+import { describeCandidateType } from "./utils/printComposer.js";
 
 const STATUS_META = {
   disconnected: {
@@ -101,6 +102,8 @@ export default function App() {
     cryptoAvailable,
     iceState,
     channelOpen,
+    candidateType,
+    turnConfigured,
     webrtcError,
     transfer,
     sentFiles,
@@ -134,10 +137,17 @@ export default function App() {
   const statusMeta = STATUS_META[status] || STATUS_META.disconnected;
   const StatusIcon = statusMeta.icon;
 
+  const candidateInfo = useMemo(
+    () => describeCandidateType(candidateType),
+    [candidateType]
+  );
+
   const p2pMeta = channelOpen
     ? {
         label: "P2P Ready",
-        detail: "ICE connected · DC open",
+        detail: `ICE connected · DC open · ${candidateInfo.label}`,
+        badge: candidateInfo.label,
+        tooltip: `Active candidate pair: ${candidateInfo.type} (${candidateInfo.label})`,
         classes: "bg-emerald-50 text-emerald-800 border-emerald-200",
         dot: "bg-emerald-500",
       }
@@ -218,10 +228,10 @@ export default function App() {
     Boolean(roomCode) || status === "connecting" || status === "error";
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="min-h-screen bg-slate-50 text-slate-900 print:hidden">
       <div className="mx-auto flex min-h-screen max-w-3xl flex-col px-4 py-6 sm:px-6 sm:py-10">
         {/* Header */}
-        <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <header className="mb-6 flex flex-col gap-4 print:hidden sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
               <Printer className="h-5 w-5" />
@@ -251,13 +261,19 @@ export default function App() {
               className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${p2pMeta.classes}`}
               role="status"
               aria-live="polite"
-              title={p2pMeta.detail}
+              title={p2pMeta.tooltip || p2pMeta.detail}
             >
               <span className={`h-2 w-2 rounded-full ${p2pMeta.dot}`} />
               <Radio className="h-3.5 w-3.5" />
               <span>
-                {p2pMeta.label} ({p2pMeta.detail})
+                {p2pMeta.label}
+                {p2pMeta.badge ? "" : ` (${p2pMeta.detail})`}
               </span>
+              {p2pMeta.badge && (
+                <span className="rounded-full bg-white/80 px-1.5 py-0.5 text-[10px] font-semibold tracking-tight text-emerald-900 ring-1 ring-emerald-200">
+                  {p2pMeta.badge}
+                </span>
+              )}
             </div>
           </div>
         </header>
@@ -532,11 +548,12 @@ export default function App() {
             </div>
           </div>
 
-          {/* Day 2 Live P2P File Transfer Workspace */}
+          {/* Day 2–3 Live P2P File Transfer & Print Workspace */}
           <TransferWorkspace
             activeTab={activeTab}
             cryptoAvailable={cryptoAvailable}
             channelOpen={channelOpen}
+            turnConfigured={turnConfigured}
             webrtcError={webrtcError}
             transfer={transfer}
             sentFiles={sentFiles}
@@ -550,7 +567,7 @@ export default function App() {
         </main>
 
         {/* Footer */}
-        <footer className="mt-6 flex flex-col items-center justify-between gap-2 text-xs text-slate-400 sm:flex-row">
+        <footer className="mt-6 flex flex-col items-center justify-between gap-2 text-xs text-slate-400 print:hidden sm:flex-row">
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="h-3.5 w-3.5" />
             In-memory signaling only · No database or file storage

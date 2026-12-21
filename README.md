@@ -2,6 +2,54 @@
 
 A privacy-first pairing and file-drop utility for print shops and campus kiosks. Customers pair directly with a shop PC using a short-lived 6-character code or QR code without logging in, installing an app, or uploading files to persistent cloud storage.
 
+## Day 3 Scope (Print-Only Sandbox, A4 ID-Card Composer & TURN Readiness)
+
+Included on Day 3:
+- **Print-Only CSS Sandbox (`client/src/components/PrintSandboxModal.jsx` + `client/src/index.css`)**:
+  - Isolated `@media print` and `@page` rules print **only** `#print-sandbox-sheet` (via a body portal + `print:hidden` on app chrome, navigation, tabs, buttons, and overlays).
+  - Compact toolbar for images: **Portrait / Landscape**, **Original / B&W Photocopy** (`grayscale` + contrast boost), **Fit to Page / Actual Size**, editable diagonal/footer **Purpose Watermark** (e.g., `For verification only — 21/12/2026`), and **Auto-wipe from memory after print dialog closes** (default ON via `afterprint`).
+  - Honest browser notes: `afterprint` fires even when the user cancels the print dialog, OS copy counts must be chosen in the system print dialog, and embedded PDF viewers vary by browser (PDFs render inside an in-tab frame with a "Use viewer's Print button" hint and an explicit **Done — Wipe from Memory** button).
+- **A4 ID-Card Front & Back Layout Composer (`client/src/components/IdCardComposer.jsx` + `client/src/utils/printComposer.js`)**:
+  - True physical **ID-1 dimensions (`85.6 mm × 53.98 mm`)** laid out on an **A4 sheet (`210 mm × 297 mm`)** with `10 mm` safe margins and dashed crop/cut guides.
+  - Supports RAM-only received images plus an in-memory local file picker for solo testing (all created `ObjectURL`s are revoked on clear/replace/unmount).
+  - Controls: **Stacked (Vertical) / Side-by-Side**, **Readability Scale (`1.0×`–`1.4×`)** safely clamped inside A4 print margins, **Grayscale B&W**, **Swap Front/Back**, **Rotate 90°** per slot, optional **Purpose Watermark**, **Print A4 Sheet**, and **Clear Sheet & Wipe**.
+- **Purpose Watermark Safety**:
+  - `formatVerificationWatermark(purpose, date)` strips control characters/newlines, trims, caps length, and omits dangling separators when empty — rendered as a pure DOM overlay in RAM (no canvas uploads or server round-trips).
+- **Live WebRTC Candidate-Pair Diagnostics (`client/src/hooks/useWebRTC.js`)**:
+  - Runs a lightweight `pc.getStats()` lookup after DataChannel opens (with a single delayed retry if the pair is not yet selected) and displays the active candidate type badge in the status pill: `host` (**Same LAN**), `srflx` (**STUN Direct**), `relay` (**TURN Relay**), or `unknown`.
+- **Optional Self-Hosted TURN Readiness (`deploy/turnserver.conf.example`, `deploy/docker-compose.turn.yml`)**:
+  - `buildIceServers(import.meta.env)` always keeps public STUN defaults and appends a TURN entry **only** when `VITE_TURN_URL`, `VITE_TURN_USERNAME`, and `VITE_TURN_CREDENTIAL` are all non-empty (partial/blank configs are safely ignored).
+  - Example `coturn` configuration and Docker Compose reference are included with placeholders only (no hardcoded credentials).
+- Unit tests via Node's built-in `node:test` (`client/tests/printComposer.test.mjs`).
+
+### Optional `coturn` TURN Deployment
+
+1. Copy the example config on a public Linux VPS/VM (never commit real secrets):
+   ```bash
+   cp deploy/turnserver.conf.example deploy/turnserver.conf
+   ```
+2. Replace `YOUR_PUBLIC_IP`, `realm`, and `user` credentials in `deploy/turnserver.conf`, and open UDP `3478` plus relay range `49152-65535/udp` (and TCP `5349` if enabling TLS `turns://`).
+3. Start `coturn`:
+   ```bash
+   docker compose -f deploy/docker-compose.turn.yml up -d
+   ```
+4. Configure `client/.env`:
+   ```env
+   VITE_TURN_URL=turn:turn.example.com:3478?transport=udp
+   VITE_TURN_USERNAME=your-turn-username
+   VITE_TURN_CREDENTIAL=your-strong-secret
+   ```
+
+### 2-Tab + `Ctrl+P` Print-Sandbox Checklist (WSL Ubuntu)
+
+1. Start signaling server (`cd server && npm start`) and client (`cd client && npm run dev`).
+2. Pair Tab 1 (**Receive**) and Tab 2 (**Send**) at `http://localhost:5173`.
+3. Confirm the WebRTC status pill displays **P2P Ready** with a candidate badge (e.g., **Same LAN** on localhost/LAN).
+4. Send an image and a PDF from Tab 2 to Tab 1 and verify both show **Verified**.
+5. On Tab 1, click **Print-Only** on the image, test Orientation / B&W Photocopy / Fit / Purpose Watermark, click **Print & Auto-Wipe** (verify only the isolated sheet appears in Print Preview), close/cancel the dialog, and confirm the image is wiped from RAM.
+6. Click **Print-Only** on the PDF, confirm the viewer print hint renders, and click **Done — Wipe from Memory**.
+7. Click **ID Card Sheet (A4)**, load Front + Back images (received or local RAM test picker), test Stacked / Side-by-Side, Scale slider clamping, Rotate 90°, Swap, Grayscale B&W, and Watermark, preview via **Print A4 Sheet**, then click **Clear Sheet & Wipe**.
+
 ## Day 2 Scope (Native WebRTC DataChannel File Transfer)
 
 Included on Day 2:
@@ -56,7 +104,7 @@ Day 2 configures public STUN servers only (`stun:stun.l.google.com:19302` and `s
 
 ```bash
 cd ~/Projects/zero-trace-print-drop
-node --test client/tests/transferProtocol.test.mjs
+node --test client/tests/*.test.mjs
 cd client && npm run build
 ```
 
@@ -78,20 +126,27 @@ zero-trace-print-drop/
 │   ├── src/index.js
 │   ├── .env.example
 │   └── package.json
+├── deploy/          # Optional self-hosted coturn TURN reference
+│   ├── docker-compose.turn.yml
+│   └── turnserver.conf.example
 ├── client/          # React + Vite + Tailwind CSS v4 frontend
 │   ├── src/
 │   │   ├── components/
 │   │   │   ├── FilePreviewModal.jsx
+│   │   │   ├── IdCardComposer.jsx
+│   │   │   ├── PrintSandboxModal.jsx
 │   │   │   └── TransferWorkspace.jsx
 │   │   ├── hooks/
 │   │   │   ├── useSignaling.js
 │   │   │   └── useWebRTC.js
 │   │   ├── utils/
+│   │   │   ├── printComposer.js
 │   │   │   └── transferProtocol.js
 │   │   ├── App.jsx
 │   │   ├── index.css
 │   │   └── main.jsx
 │   ├── tests/
+│   │   ├── printComposer.test.mjs
 │   │   └── transferProtocol.test.mjs
 │   ├── .env.example
 │   ├── index.html
@@ -151,6 +206,9 @@ Open two browser tabs at `http://localhost:5173`:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `VITE_SIGNALING_URL` | `ws://localhost:8080` | WebSocket signaling endpoint |
+| `VITE_TURN_URL` | *(optional, unset)* | TURN server URL(s), comma-separated (`turn:` / `turns:`) |
+| `VITE_TURN_USERNAME` | *(optional, unset)* | TURN username (all 3 `VITE_TURN_*` vars required to enable) |
+| `VITE_TURN_CREDENTIAL` | *(optional, unset)* | TURN credential / password |
 
 ## WebSocket Message Contract
 

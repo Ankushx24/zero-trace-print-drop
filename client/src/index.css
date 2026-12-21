@@ -6,3 +6,71 @@
       "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   }
 }
+
+.print-photocopy {
+  filter: grayscale(100%) contrast(1.18) brightness(1.03);
+}
+
+.print-only-portal {
+  display: none;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 0;
+}
+
+@page print-landscape {
+  size: A4 landscape;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body.print-sandbox-active > #root {
+    display: none !important;
+  }
+
+  body.print-sandbox-active > .print-only-portal {
+    display: block !important;
+  }
+
+  #print-sandbox-sheet {
+    position: relative !important;
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    overflow: hidden !important;
+    page-break-after: avoid;
+    break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-sheet-portrait {
+    width: 210mm !important;
+    height: 297mm !important;
+  }
+
+  .print-sheet-landscape {
+    page: print-landscape;
+    width: 297mm !important;
+    height: 210mm !important;
+  }
+
+  .print-photocopy {
+    filter: grayscale(100%) contrast(1.18) brightness(1.03) !important;
+  }
+}

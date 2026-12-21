@@ -11,18 +11,57 @@ import {
   validateFileForTransfer,
   verifyHashMatch,
 } from "../utils/transferProtocol.js";
-
-// Public STUN servers only.
-// NOTE: TURN relay credentials/deployment for symmetric NATs are reserved for Day 3.
-const RTC_CONFIG = {
-  iceServers: [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-  ],
-};
+import { buildIceServers, describeCandidateType } from "../utils/printComposer.js";
 
 const DATA_CHANNEL_LABEL = "file-drop";
 const PROGRESS_THROTTLE_MS = 75;
+const CANDIDATE_STATS_RETRY_MS = 400;
+
+function extractSelectedCandidateType(stats) {
+  if (!stats || typeof stats.forEach !== "function") {
+    return "unknown";
+  }
+
+  let selectedPair = null;
+  let fallbackPair = null;
+
+  stats.forEach((report) => {
+    if (report.type === "transport" && report.selectedCandidatePairId) {
+      const candidatePair = stats.get(report.selectedCandidatePairId);
+      if (candidatePair) {
+        selectedPair = candidatePair;
+      }
+    } else if (
+      report.type === "candidate-pair" &&
+      report.state === "succeeded" &&
+      (report.selected || report.nominated)
+    ) {
+      if (!fallbackPair || report.selected) {
+        fallbackPair = report;
+      }
+    }
+  });
+
+  const activePair = selectedPair || fallbackPair;
+  if (!activePair) return "unknown";
+
+  const localCandidate = activePair.localCandidateId
+    ? stats.get(activePair.localCandidateId)
+    : null;
+  const remoteCandidate = activePair.remoteCandidateId
+    ? stats.get(activePair.remoteCandidateId)
+    : null;
+
+  // Prefer relay if either side goes through TURN; otherwise prefer local candidateType.
+  if (
+    localCandidate?.candidateType === "relay" ||
+    remoteCandidate?.candidateType === "relay"
+  ) {
+    return "relay";
+  }
+  const rawType = localCandidate?.candidateType || remoteCandidate?.candidateType;
+  return describeCandidateType(rawType).type;
+}
 
 function createTransferId() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -177,9 +216,21 @@ export function useWebRTC({ sendSignal, subscribeSignaling }) {
   const incomingRef = useRef(null);
   const previewUrlsRef = useRef(new Map());
   const receivedFilesCountRef = useRef(0);
+  const statsRetryTimerRef = useRef(null);
+
+  const iceServersRef = useRef(
+    buildIceServers(
+      typeof import.meta !== "undefined" ? import.meta.env : {}
+    )
+  );
+  const turnConfigured = iceServersRef.current.some((entry) => {
+    const urls = Array.isArray(entry.urls) ? entry.urls : [entry.urls];
+    return urls.some((u) => typeof u === "string" && /^turns?:/i.test(u));
+  });
 
   const [iceState, setIceState] = useState("idle");
   const [channelOpen, setChannelOpen] = useState(false);
+  const [candidateType, setCandidateType] = useState("unknown");
   const [webrtcError, setWebrtcError] = useState(null);
   const [transfer, setTransfer] = useState(null);
   const [sentFiles, setSentFiles] = useState([]);
@@ -282,6 +333,11 @@ export function useWebRTC({ sendSignal, subscribeSignaling }) {
     ({ clearFiles = false, nextIceState = "idle", reason = "Peer disconnected." } = {}) => {
       generationRef.current += 1;
 
+      if (statsRetryTimerRef.current) {
+        clearTimeout(statsRetryTimerRef.current);
+        statsRetryTimerRef.current = null;
+      }
+
       cancelInFlightTransfer({ notifyPeer: false, reason });
       iceQueueRef.current = [];
       incomingRef.current = null;
@@ -315,6 +371,7 @@ export function useWebRTC({ sendSignal, subscribeSignaling }) {
       }
 
       setChannelOpen(false);
+      setCandidateType("unknown");
       setIceState(nextIceState);
       setWebrtcError(null);
 
@@ -665,6 +722,30 @@ export function useWebRTC({ sendSignal, subscribeSignaling }) {
     [cancelInFlightTransfer, handleCompleteReceive, sendControl]
   );
 
+  const inspectCandidatePair = useCallback(async (pc, expectedGen, allowRetry = true) => {
+    if (!pc || typeof pc.getStats !== "function") return;
+    if (generationRef.current !== expectedGen || pcRef.current !== pc) return;
+    try {
+      const stats = await pc.getStats();
+      if (generationRef.current !== expectedGen || pcRef.current !== pc) return;
+      const detected = extractSelectedCandidateType(stats);
+      setCandidateType(detected);
+      if (detected === "unknown" && allowRetry) {
+        if (statsRetryTimerRef.current) {
+          clearTimeout(statsRetryTimerRef.current);
+        }
+        statsRetryTimerRef.current = setTimeout(() => {
+          statsRetryTimerRef.current = null;
+          void inspectCandidatePair(pc, expectedGen, false);
+        }, CANDIDATE_STATS_RETRY_MS);
+      }
+    } catch {
+      if (generationRef.current === expectedGen) {
+        setCandidateType("unknown");
+      }
+    }
+  }, []);
+
   const attachDataChannel = useCallback(
     (dc, expectedGen) => {
       dc.binaryType = "arraybuffer";
@@ -675,11 +756,13 @@ export function useWebRTC({ sendSignal, subscribeSignaling }) {
         if (generationRef.current !== expectedGen || dcRef.current !== dc) return;
         setChannelOpen(true);
         setWebrtcError(null);
+        void inspectCandidatePair(pcRef.current, expectedGen, true);
       };
 
       dc.onclose = () => {
         if (generationRef.current !== expectedGen || dcRef.current !== dc) return;
         setChannelOpen(false);
+        setCandidateType("unknown");
         cancelInFlightTransfer({
           notifyPeer: false,
           reason: "DataChannel closed.",
@@ -697,14 +780,15 @@ export function useWebRTC({ sendSignal, subscribeSignaling }) {
 
       if (dc.readyState === "open") {
         setChannelOpen(true);
+        void inspectCandidatePair(pcRef.current, expectedGen, true);
       }
     },
-    [cancelInFlightTransfer, handleDataChannelMessage]
+    [cancelInFlightTransfer, handleDataChannelMessage, inspectCandidatePair]
   );
 
   const createPeerConnection = useCallback(
     (expectedGen) => {
-      const pc = new RTCPeerConnection(RTC_CONFIG);
+      const pc = new RTCPeerConnection({ iceServers: iceServersRef.current });
       pcRef.current = pc;
 
       pc.onicecandidate = (event) => {
@@ -726,7 +810,9 @@ export function useWebRTC({ sendSignal, subscribeSignaling }) {
         setIceState(normalized);
         if (normalized === "failed") {
           setWebrtcError(
-            "Direct P2P ICE negotiation failed (likely symmetric NAT/firewall). TURN relay is reserved for Day 3."
+            turnConfigured
+              ? "WebRTC ICE negotiation failed even with TURN configured. Verify TURN URL/credentials and firewall UDP/TCP ports."
+              : "Direct P2P ICE negotiation failed (likely symmetric NAT/firewall). Configure optional VITE_TURN_* env vars to enable a TURN relay."
           );
         }
       };
@@ -736,12 +822,13 @@ export function useWebRTC({ sendSignal, subscribeSignaling }) {
         if (pc.connectionState === "failed") {
           setIceState("failed");
           setChannelOpen(false);
+          setCandidateType("unknown");
         }
       };
 
       return pc;
     },
-    [sendSignal]
+    [sendSignal, turnConfigured]
   );
 
   // Subscribe to signaling events synchronously (never drops ICE trickle bursts).
@@ -1198,6 +1285,8 @@ export function useWebRTC({ sendSignal, subscribeSignaling }) {
     cryptoAvailable,
     iceState,
     channelOpen,
+    candidateType,
+    turnConfigured,
     webrtcError,
     transfer,
     sentFiles,

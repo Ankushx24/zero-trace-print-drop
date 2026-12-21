@@ -1,0 +1,20 @@
+# Minimal self-hosted coturn reference for Zero-Trace Print Drop.
+# Usage (on a public VPS/VM with UDP 3478 and relay range open):
+#   1. cp deploy/turnserver.conf.example deploy/turnserver.conf
+#   2. Replace YOUR_PUBLIC_IP, realm, and user/secret in deploy/turnserver.conf
+#   3. docker compose -f deploy/docker-compose.turn.yml up -d
+#
+# Reference only — do NOT commit real credentials.
+
+services:
+  coturn:
+    image: coturn/coturn:4.6.2
+    container_name: zero-trace-coturn
+    restart: unless-stopped
+    # Host networking avoids double-NAT issues with high UDP relay ports.
+    network_mode: host
+    volumes:
+      - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
+      # Uncomment if using turns:// on port 5349:
+      # - /etc/letsencrypt/live/turn.example.com:/etc/coturn/certs:ro
+    command: ["-c", "/etc/coturn/turnserver.conf"]

@@ -16,18 +16,29 @@ const MAX_MESSAGES_PER_MIN = parsePositiveInt(
   process.env.MAX_MESSAGES_PER_MIN,
   120
 );
-const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGIN || "http://localhost:5173")
-  .split(",")
+const MAX_PAYLOAD_BYTES = parsePositiveInt(
+  process.env.MAX_PAYLOAD_BYTES,
+  64 * 1024
+);
+
+const RAW_ALLOWED_ORIGINS =
+  process.env.ALLOWED_ORIGINS ?? process.env.ALLOWED_ORIGIN ?? "";
+const ALLOWED_ORIGINS = RAW_ALLOWED_ORIGINS.split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
+const ALLOW_ANY_ORIGIN =
+  ALLOWED_ORIGINS.length === 0 || ALLOWED_ORIGINS.includes("*");
 
 const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 32 chars; excludes 0, O, 1, I
 const ROOM_CODE_LENGTH = 6;
 const MAX_PEERS_PER_ROOM = 2;
-const CLEANUP_INTERVAL_MS = 60_000;
+const CLEANUP_INTERVAL_MS = Math.min(
+  60_000,
+  Math.max(1_000, Math.floor(ROOM_TTL_MS / 2))
+);
 const HEARTBEAT_INTERVAL_MS = 30_000;
 const RATE_WINDOW_MS = 60_000;
-const MAX_PAYLOAD_BYTES = 64 * 1024;
+const STARTED_AT_MS = Date.now();
 
 /** @type {Map<string, { code: string, creator: WebSocket | null, peer: WebSocket | null, createdAt: number, lastActivityAt: number, expiresAt: number }>} */
 const rooms = new Map();
@@ -35,11 +46,12 @@ const rooms = new Map();
 /**
  * Check whether an Origin header is allowed.
  * Missing Origin header is permitted so non-browser clients/smoke tests work.
+ * When ALLOWED_ORIGINS is unset/empty, default permissive for local development.
  * @param {string | undefined} origin
  */
 function isOriginAllowed(origin) {
   if (!origin) return true;
-  if (ALLOWED_ORIGINS.includes("*")) return true;
+  if (ALLOW_ANY_ORIGIN) return true;
   return ALLOWED_ORIGINS.includes(origin);
 }
 
@@ -48,11 +60,11 @@ function isOriginAllowed(origin) {
  * @param {string | undefined} requestOrigin
  */
 function resolveCorsOrigin(requestOrigin) {
-  if (ALLOWED_ORIGINS.includes("*")) return "*";
+  if (ALLOW_ANY_ORIGIN) return requestOrigin || "*";
   if (requestOrigin && ALLOWED_ORIGINS.includes(requestOrigin)) {
     return requestOrigin;
   }
-  return ALLOWED_ORIGINS[0] || "";
+  return "";
 }
 
 /**
@@ -358,6 +370,8 @@ const server = http.createServer((req, res) => {
   const corsOrigin = resolveCorsOrigin(origin);
 
   const setCorsHeaders = () => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "no-store");
     if (corsOrigin) {
       res.setHeader("Access-Control-Allow-Origin", corsOrigin);
     }
@@ -366,7 +380,7 @@ const server = http.createServer((req, res) => {
     res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   };
 
-  if (urlPath === "/health") {
+  if (urlPath === "/healthz" || urlPath === "/health") {
     setCorsHeaders();
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -374,10 +388,12 @@ const server = http.createServer((req, res) => {
       return;
     }
     if (req.method === "GET") {
+      const uptimeSec = Math.max(0, Math.floor((Date.now() - STARTED_AT_MS) / 1000));
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
           status: "ok",
+          uptimeSec,
           activeRooms: rooms.size,
         })
       );
@@ -517,7 +533,10 @@ process.on("SIGINT", () => gracefulShutdown("SIGINT"));
 process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
 
 server.listen(PORT, () => {
+  const originPolicy = ALLOW_ANY_ORIGIN
+    ? "permissive (dev default)"
+    : ALLOWED_ORIGINS.join(", ");
   console.log(
-    `[server] Zero-Trace signaling server listening on http://localhost:${PORT} (origins: ${ALLOWED_ORIGINS.join(", ")})`
+    `[server] Zero-Trace signaling server listening on http://localhost:${PORT} (origins: ${originPolicy}, maxPayloadBytes: ${MAX_PAYLOAD_BYTES}, roomTtlMs: ${ROOM_TTL_MS})`
   );
 });

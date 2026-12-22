@@ -1,0 +1,56 @@
+# Local production-like stack for Zero-Trace Print-Shop & Campus P2P File Drop.
+#
+# Access the app at: http://localhost:8080
+#
+# Optional TURN pairing for symmetric NATs / strict campus Wi-Fi:
+#   1. On a public Linux host, configure deploy/turnserver.conf from
+#      deploy/turnserver.conf.example and start:
+#        docker compose -f deploy/docker-compose.turn.yml up -d
+#   2. Pass VITE_TURN_URL, VITE_TURN_USERNAME, and VITE_TURN_CREDENTIAL as
+#      build args under `services.web.build.args` and rebuild `web`.
+#   Never commit real TURN credentials to git.
+
+services:
+  signaling:
+    build:
+      context: ./server
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      ALLOWED_ORIGINS: "http://localhost:8080"
+      ROOM_TTL_MS: "600000"
+      MAX_PAYLOAD_BYTES: "65536"
+      MAX_MESSAGES_PER_MIN: "120"
+    networks:
+      - zero-trace-net
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  web:
+    build:
+      context: ./client
+      args:
+        VITE_SIGNALING_URL: ""
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      signaling:
+        condition: service_healthy
+    networks:
+      - zero-trace-net
+
+networks:
+  zero-trace-net:
+    driver: bridge

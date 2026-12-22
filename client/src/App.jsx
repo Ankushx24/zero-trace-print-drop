@@ -224,6 +224,27 @@ export default function App() {
     }
   };
 
+  const handleRetryConnection = () => {
+    if (role === "joiner" && roomCode) {
+      const targetCode = roomCode;
+      leaveRoom();
+      setTimeout(() => {
+        joinRoom(targetCode);
+      }, 100);
+      return;
+    }
+    leaveRoom();
+    setActiveTab("receive");
+    createRoom();
+  };
+
+  const handleCreateNewRoom = () => {
+    leaveRoom();
+    setActiveTab("receive");
+    setJoinCodeInput("");
+    createRoom();
+  };
+
   const showResetButton =
     Boolean(roomCode) || status === "connecting" || status === "error";
 
@@ -548,10 +569,11 @@ export default function App() {
             </div>
           </div>
 
-          {/* Day 2–3 Live P2P File Transfer & Print Workspace */}
+          {/* Day 2–4 Live P2P File Transfer & Print Workspace */}
           <TransferWorkspace
             activeTab={activeTab}
             cryptoAvailable={cryptoAvailable}
+            iceState={iceState}
             channelOpen={channelOpen}
             turnConfigured={turnConfigured}
             webrtcError={webrtcError}
@@ -563,6 +585,8 @@ export default function App() {
             onGetPreviewUrl={getPreviewUrl}
             onWipeFile={wipeReceivedFile}
             onWipeAll={wipeAllReceivedFiles}
+            onRetryConnection={roomCode ? handleRetryConnection : null}
+            onCreateNewRoom={handleCreateNewRoom}
           />
         </main>
 

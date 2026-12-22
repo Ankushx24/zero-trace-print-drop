@@ -808,11 +808,15 @@ export function useWebRTC({ sendSignal, subscribeSignaling }) {
         if (generationRef.current !== expectedGen || pcRef.current !== pc) return;
         const normalized = normalizeIceState(pc.iceConnectionState);
         setIceState(normalized);
-        if (normalized === "failed") {
+        if (normalized === "connected") {
+          setWebrtcError(null);
+        } else if (normalized === "failed") {
+          setChannelOpen(false);
+          setCandidateType("unknown");
           setWebrtcError(
             turnConfigured
               ? "WebRTC ICE negotiation failed even with TURN configured. Verify TURN URL/credentials and firewall UDP/TCP ports."
-              : "Direct P2P ICE negotiation failed (likely symmetric NAT/firewall). Configure optional VITE_TURN_* env vars to enable a TURN relay."
+              : "Direct P2P ICE negotiation failed (likely symmetric NAT or strict campus Wi-Fi). Configure VITE_TURN_URL from deploy/turnserver.conf.example to enable a TURN relay."
           );
         }
       };

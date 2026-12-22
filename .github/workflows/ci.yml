@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Test, Build & Zero-Trace Hygiene
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Run server tests
+        working-directory: server
+        run: node --test tests/*.test.mjs
+
+      - name: Install client dependencies
+        working-directory: client
+        run: npm ci
+
+      - name: Run client tests
+        working-directory: client
+        run: node --test tests/*.test.mjs
+
+      - name: Build client production bundle
+        working-directory: client
+        run: npm run build
+
+      - name: Zero-trace & repository hygiene checks
+        run: |
+          set -euo pipefail
+
+          echo "Checking that no .env files are tracked in git..."
+          TRACKED_ENV="$(git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.example$' || true)"
+          if [ -n "$TRACKED_ENV" ]; then
+            echo "ERROR: Tracked .env file(s) detected:"
+            echo "$TRACKED_ENV"
+            exit 1
+          fi
+
+          echo "Checking client/src/ for forbidden persistent storage API usage..."
+          STORAGE_HITS="$(grep -rnEi '\b(window\.|globalThis\.|self\.)?(localStorage|sessionStorage|indexedDB)\s*(\.\s*[a-zA-Z_$]|\[|\()|\b(window|globalThis|self)\.(localStorage|sessionStorage|indexedDB)\b' client/src/ || true)"
+          if [ -n "$STORAGE_HITS" ]; then
+            echo "ERROR: Forbidden browser storage API usage detected in client/src/:"
+            echo "$STORAGE_HITS"
+            exit 1
+          fi
+
+          echo "Hygiene checks passed."

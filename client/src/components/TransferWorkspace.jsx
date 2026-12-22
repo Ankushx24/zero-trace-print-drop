@@ -11,6 +11,7 @@ import {
   Info,
   Loader2,
   Printer,
+  RotateCcw,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -186,6 +187,7 @@ function ProgressCard({ transfer, onCancel }) {
 export function TransferWorkspace({
   activeTab,
   cryptoAvailable,
+  iceState = "idle",
   channelOpen,
   turnConfigured = false,
   webrtcError,
@@ -197,6 +199,8 @@ export function TransferWorkspace({
   onGetPreviewUrl,
   onWipeFile,
   onWipeAll,
+  onRetryConnection = null,
+  onCreateNewRoom = null,
 }) {
   const fileInputRef = useRef(null);
   const [selectedFile, setSelectedFile] = useState(null);
@@ -319,8 +323,69 @@ export function TransferWorkspace({
           </div>
         )}
 
+        {/* ICE Failure / Disconnect Recovery Banner */}
+        {(iceState === "failed" || iceState === "disconnected") && (
+          <div
+            className={`flex flex-col gap-3 rounded-xl border px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:text-sm ${
+              iceState === "failed"
+                ? "border-rose-200 bg-rose-50 text-rose-900"
+                : "border-amber-200 bg-amber-50 text-amber-900"
+            }`}
+            role="alert"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle
+                className={`mt-0.5 h-4 w-4 shrink-0 ${
+                  iceState === "failed" ? "text-rose-600" : "text-amber-600"
+                }`}
+              />
+              <div>
+                <p className="font-semibold">
+                  {iceState === "failed"
+                    ? "Direct P2P connection failed"
+                    : "Direct P2P connection interrupted"}
+                </p>
+                <p
+                  className={`mt-0.5 text-xs ${
+                    iceState === "failed" ? "text-rose-800" : "text-amber-800"
+                  }`}
+                >
+                  {turnConfigured
+                    ? "Verify TURN server reachability, credentials, and open UDP/TCP ports."
+                    : "Symmetric NATs or strict campus Wi-Fi may block direct STUN connections and require configuring VITE_TURN_URL from deploy/turnserver.conf.example."}
+                </p>
+              </div>
+            </div>
+
+            {(onRetryConnection || onCreateNewRoom) && (
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {activeTab === "send" && onRetryConnection && (
+                  <button
+                    type="button"
+                    onClick={onRetryConnection}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Retry
+                  </button>
+                )}
+                {onCreateNewRoom && (
+                  <button
+                    type="button"
+                    onClick={onCreateNewRoom}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    {activeTab === "send" ? "Create New Room" : "Retry / Create New Room"}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* WebRTC Error Banner */}
-        {webrtcError && (
+        {webrtcError && iceState !== "failed" && (
           <div
             className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 sm:text-sm"
             role="alert"

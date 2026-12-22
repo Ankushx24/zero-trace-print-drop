@@ -1,7 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const SIGNALING_URL =
-  import.meta.env.VITE_SIGNALING_URL || "ws://localhost:8080";
+/**
+ * Resolve the WebSocket signaling URL.
+ * Uses explicit VITE_SIGNALING_URL when non-empty; otherwise falls back to
+ * same-origin ws(s)://<host>/ws (for Nginx reverse proxy and Vite dev proxy).
+ * @param {string | undefined} envUrl
+ * @param {{ protocol?: string, host?: string } | undefined} locationLike
+ */
+export function resolveSignalingUrl(
+  envUrl = typeof import.meta !== "undefined"
+    ? import.meta.env?.VITE_SIGNALING_URL
+    : undefined,
+  locationLike = typeof window !== "undefined" ? window.location : undefined
+) {
+  const explicit = typeof envUrl === "string" ? envUrl.trim() : "";
+  if (explicit) return explicit;
+
+  if (locationLike && typeof locationLike.host === "string" && locationLike.host) {
+    const scheme = locationLike.protocol === "https:" ? "wss:" : "ws:";
+    return `${scheme}//${locationLike.host}/ws`;
+  }
+
+  return "ws://localhost:8080";
+}
+
+const SIGNALING_URL = resolveSignalingUrl();
 
 export function useSignaling() {
   const wsRef = useRef(null);

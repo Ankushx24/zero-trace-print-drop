@@ -223,6 +223,9 @@ export function TransferWorkspace({
     if (!validation.ok) {
       setSelectedFile(null);
       setSelectionError(validation.message);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
       return;
     }
     setSelectedFile(file);
@@ -639,7 +642,7 @@ export function TransferWorkspace({
                       </div>
 
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        {canPreview && (
+                        {canPreview ? (
                           <>
                             <button
                               type="button"
@@ -658,6 +661,10 @@ export function TransferWorkspace({
                               Print-Only
                             </button>
                           </>
+                        ) : (
+                          <span className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-500">
+                            No in-tab preview
+                          </span>
                         )}
                         <button
                           type="button"

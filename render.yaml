@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: zero-trace-print-drop-signaling
+    runtime: node
+    rootDir: server
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: ROOM_TTL_MS
+        value: "600000"
+      - key: MAX_PAYLOAD_BYTES
+        value: "65536"
+      - key: MAX_MESSAGES_PER_MIN
+        value: "120"

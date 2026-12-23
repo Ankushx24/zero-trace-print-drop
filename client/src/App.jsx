@@ -537,6 +537,11 @@ export default function App() {
                           maxLength={6}
                           className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.35em] text-slate-900 uppercase placeholder:text-slate-300 focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 focus:outline-none"
                         />
+                        {joinCodeInput.length > 0 && joinCodeInput.length < 6 && (
+                          <p className="mt-1.5 text-center text-xs text-amber-700">
+                            Enter all 6 characters ({joinCodeInput.length}/6) to join.
+                          </p>
+                        )}
                       </div>
 
                       <button

@@ -9,7 +9,7 @@
 
 A privacy-first peer-to-peer file drop for print shops and campus kiosks. Customers scan a QR code or enter a 6-character code to send documents **directly from phone to shop PC** over an encrypted WebRTC `RTCDataChannel` — **no login, no cloud uploads, no database, and no files left in `Downloads/`.**
 
-> Deep dive: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Mermaid diagrams, threat model, honest limitations, and file-by-file module guide).
+> Deep dive: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Mermaid diagrams, threat model, honest limitations, and file-by-file module guide) · [docs/INTERVIEW_PREP.md](docs/INTERVIEW_PREP.md) (elevator pitch, demo script, Q&A, resume bullets) · [docs/screenshots/README.md](docs/screenshots/README.md) (screenshot capture guide).
 
 ## Highlights
 
@@ -57,6 +57,19 @@ docker compose down
    ```
 4. Pass `VITE_TURN_URL`, `VITE_TURN_USERNAME`, and `VITE_TURN_CREDENTIAL` as build args to `services.web.build.args` in `docker-compose.yml` (or set them in `client/.env` during local dev). All three must be non-empty to enable TURN.
 
+## Cloud Deployment (Render + Vercel)
+
+1. **Signaling Server on Render (`render.yaml`)**:
+   - Connect the repository as a Render Blueprint; it deploys `server/` as a Node Web Service (`rootDir: server`, `buildCommand: npm ci`, `startCommand: npm start`, `healthCheckPath: /healthz`).
+   - Set `ALLOWED_ORIGINS` in the Render dashboard to your exact deployed frontend origin(s), e.g. `https://your-app.vercel.app` (no trailing slash).
+   - Default non-secret env vars (`NODE_ENV=production`, `ROOM_TTL_MS`, `MAX_PAYLOAD_BYTES`, `MAX_MESSAGES_PER_MIN`) match `server/src/index.js`.
+2. **Frontend on Vercel (`client/vercel.json`)**:
+   - Import the repo with Root Directory set to `client`. `client/vercel.json` configures SPA rewrites to `/index.html` and mirrors the security/privacy headers and CSP from `client/nginx.conf`.
+   - Set `VITE_SIGNALING_URL` to your deployed `wss://` Render URL (e.g. `wss://zero-trace-print-drop-signaling.onrender.com`), then redeploy so Vite bakes it into the static bundle.
+3. **Important Operational Notes**:
+   - Free-tier cloud web services typically sleep/cold-start after inactivity, so the first WebSocket handshake may pause briefly while the signaling instance wakes.
+   - Strict symmetric NATs or campus Wi-Fi with client isolation may still require configuring a TURN relay (`deploy/turnserver.conf.example`) via `VITE_TURN_URL`, `VITE_TURN_USERNAME`, and `VITE_TURN_CREDENTIAL`.
+
 ## Local Development (WSL Ubuntu)
 
 ### 1. Signaling Server
@@ -86,6 +99,9 @@ Visit `http://localhost:5173`. Note that Web Crypto (`crypto.subtle`) requires `
 ```bash
 # Server integration tests (healthz, pairing, ROOM_FULL, SDP/ICE relay, cleanup, origins, payload limit)
 cd ~/Projects/zero-trace-print-drop/server && node --test tests/*.test.mjs
+
+# End-to-end signaling smoke check (spawns server on ephemeral port with ALLOWED_ORIGINS)
+cd ~/Projects/zero-trace-print-drop/server && node scripts/smoke_check.mjs
 
 # Client unit tests & zero-storage audit
 cd ~/Projects/zero-trace-print-drop/client && node --test tests/*.test.mjs
@@ -120,9 +136,13 @@ cd ~/Projects/zero-trace-print-drop/client && npm run build
 ```text
 zero-trace-print-drop/
 ├── .github/workflows/ci.yml   # Node 22 CI: tests, build, zero-trace hygiene
-├── docs/ARCHITECTURE.md       # Mermaid diagrams, threat model, interview guide
+├── docs/
+│   ├── ARCHITECTURE.md        # Mermaid diagrams, threat model, deployment notes
+│   ├── INTERVIEW_PREP.md      # Elevator pitch, 60s demo script, 10 Q&As, resume bullets
+│   └── screenshots/README.md  # Manual screenshot guide & README snippet
 ├── deploy/                    # Optional self-hosted coturn TURN reference
 ├── server/                    # Node.js HTTP + WebSocket signaling server
+│   ├── scripts/smoke_check.mjs
 │   ├── src/index.js
 │   ├── tests/signaling.test.mjs
 │   ├── Dockerfile
@@ -135,8 +155,10 @@ zero-trace-print-drop/
 │   ├── tests/                 # Protocol, print math & zero-trace storage tests
 │   ├── Dockerfile
 │   ├── nginx.conf
+│   ├── vercel.json
 │   └── .env.example
 ├── docker-compose.yml         # Local production-like Nginx + signaling stack
+├── render.yaml                # Render Blueprint for Node signaling server
 └── README.md
 ```
 

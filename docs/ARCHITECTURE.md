@@ -110,6 +110,12 @@ sequenceDiagram
 | Compromised kiosk OS or malicious extensions | **No** | Browser extensions or malware on the shop PC can read DOM/RAM while a file is open. |
 | Embedded PDF viewer behavior | **Partial** | PDF printing varies by browser inside `<object>`/`<iframe>`; the sandbox surfaces an explicit **Done — Wipe from Memory** button. |
 
+## Deployment Notes
+
+- Set `VITE_SIGNALING_URL` on the static frontend host (e.g., Vercel) to the deployed `wss://` signaling server URL (e.g., Render). When omitted, the client falls back to same-origin `ws(s)://<host>/ws` for Nginx/Docker Compose and Vite dev proxying.
+- Free-tier cloud web services typically sleep or cold-start after inactivity, so the first WebSocket connection or `/healthz` probe may take several seconds to wake.
+- Strict symmetric NATs or campus Wi-Fi with client isolation may still block direct STUN connections and require configuring a TURN relay (`deploy/turnserver.conf.example`) via `VITE_TURN_URL`, `VITE_TURN_USERNAME`, and `VITE_TURN_CREDENTIAL`.
+
 ## File-by-File Module Guide (Interview Prep)
 
 ### Signaling Server (`server/`)

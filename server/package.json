@@ -1,6 +1,6 @@
 {
   "name": "zero-trace-print-drop-server",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Lightweight WebSocket signaling server for Zero-Trace Print-Shop & Campus P2P File Drop",
   "type": "module",

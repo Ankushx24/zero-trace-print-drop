@@ -1,0 +1,48 @@
+# Changelog
+
+All notable changes to Zero-Trace Print-Shop & Campus P2P File Drop are documented in this file.
+
+## [1.0.0] - 2026-12-24
+
+### Added
+- Root release and trust documents: `LICENSE` (MIT), `SECURITY.md`, and `CHANGELOG.md`.
+- Minimalist inline SVG favicon (`client/public/favicon.svg`) with zero external requests.
+- Browser metadata and Open Graph tags in `client/index.html` (`description`, `theme-color`, `icon`, `og:title`, `og:description`, `og:type`).
+- Live deployment verification script (`server/scripts/verify_live.mjs`) using Node stdlib and `ws`, supporting `--api`, optional `--ws`, optional `--origin`, and a 45s timeout for sleeping free-tier cold starts.
+
+### Changed
+- Bumped `server/package.json` and `client/package.json` (and matching `package-lock.json` files) to `1.0.0`.
+- Finalized `README.md` with links to trust/release docs, architecture and interview guides, and the post-deploy verification CLI command.
+
+### Verified
+- Confirmed CSP rules in `client/nginx.conf` and `client/vercel.json` allow the local SVG favicon and Vite assets without relaxing privacy headers.
+
+## Milestones (Pre-1.0.0)
+
+### Day 5 — Deploy Configs, Smoke Checks & Interview Prep (`bfca872`, 2026-12-23)
+- Added Render Blueprint (`render.yaml`) for the Node.js WebSocket signaling server.
+- Added Vercel SPA routing and mirrored CSP/security headers in `client/vercel.json`.
+- Added automated signaling smoke check (`server/scripts/smoke_check.mjs`).
+- Added `docs/INTERVIEW_PREP.md` and `docs/screenshots/README.md`.
+- Minor UI refinements in `client/src/App.jsx` and `client/src/components/TransferWorkspace.jsx`.
+
+### Day 4 — Docker Compose, Nginx CSP, Server Hardening & CI (`1c56639`, 2026-12-22)
+- Added multi-stage Dockerfiles for `server/` and `client/`, root `docker-compose.yml`, and `.dockerignore` files.
+- Configured `client/nginx.conf` with strict CSP/privacy headers and `access_log off` proxies for `/ws` and `/healthz`.
+- Hardened `server/src/index.js` and added integration tests in `server/tests/signaling.test.mjs`.
+- Added GitHub Actions CI workflow (`.github/workflows/ci.yml`) covering tests, build, and zero-trace hygiene checks.
+- Added `docs/ARCHITECTURE.md` and client zero-trace storage tests (`client/tests/zeroTrace.test.mjs`).
+
+### Day 3 — Print-Only Sandbox, A4 ID-Card Composer & TURN Diagnostics (`e064e77`, 2026-12-21)
+- Added isolated `PrintSandboxModal.jsx` with Portrait/Landscape, B&W Photocopy filter, Fit/Actual Size, editable Purpose Watermark, and default-ON `afterprint` auto-wipe.
+- Added `IdCardComposer.jsx` and `printComposer.js` for physical ID-1 (`85.6 × 53.98 mm`) front/back layout on A4 (`210 × 297 mm`) with cut guides, rotation, swap, grayscale, and unit tests (`client/tests/printComposer.test.mjs`).
+- Added live WebRTC `getStats()` NAT diagnostics badge and optional self-hosted `coturn` configuration under `deploy/`.
+
+### Day 2 — Native WebRTC DataChannel & SHA-256 Verification (`e32035e`, 2026-12-20)
+- Added native `RTCPeerConnection` + ordered `RTCDataChannel` engine (`client/src/hooks/useWebRTC.js`, `client/src/utils/transferProtocol.js`) with `16 KiB` chunks, `bufferedamountlow` backpressure, `100 MiB` RAM cap, live progress/speed/ETA, and cancel/abort handling.
+- Added end-to-end Web Crypto SHA-256 integrity verification and unit tests (`client/tests/transferProtocol.test.mjs`).
+- Added `TransferWorkspace.jsx` and RAM-only `FilePreviewModal.jsx`.
+
+### Day 1 — Signaling Server & QR Pairing UI (`d92f195`, 2026-12-19)
+- Built Node.js `http` + `ws` signaling server (`server/src/index.js`) with in-memory rooms, 6-character unambiguous codes, 2-peer cap, TTL expiry, 30s heartbeat, origin checks, and rate limiting.
+- Built React 19 + Vite + Tailwind CSS v4 frontend with `useSignaling.js` and QR code pairing UI.

@@ -1,5 +1,7 @@
 # Zero-Trace Print-Shop & Campus P2P File Drop
 
+![Version 1.0.0](https://img.shields.io/badge/Release-v1.0.0-0f172a)
+![License: MIT](https://img.shields.io/badge/License-MIT-emerald)
 ![Node.js 22](https://img.shields.io/badge/Node.js-22_LTS-339933?logo=node.js&logoColor=white)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=0f172a)
 ![WebRTC](https://img.shields.io/badge/WebRTC-DataChannel-0f172a)
@@ -9,7 +11,7 @@
 
 A privacy-first peer-to-peer file drop for print shops and campus kiosks. Customers scan a QR code or enter a 6-character code to send documents **directly from phone to shop PC** over an encrypted WebRTC `RTCDataChannel` — **no login, no cloud uploads, no database, and no files left in `Downloads/`.**
 
-> Deep dive: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Mermaid diagrams, threat model, honest limitations, and file-by-file module guide) · [docs/INTERVIEW_PREP.md](docs/INTERVIEW_PREP.md) (elevator pitch, demo script, Q&A, resume bullets) · [docs/screenshots/README.md](docs/screenshots/README.md) (screenshot capture guide).
+> Documentation: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Mermaid diagrams, threat model, and module guide) · [docs/INTERVIEW_PREP.md](docs/INTERVIEW_PREP.md) (elevator pitch, demo script, Q&A, resume bullets) · [SECURITY.md](SECURITY.md) (vulnerability reporting & guarantees) · [CHANGELOG.md](CHANGELOG.md) (release history) · [LICENSE](LICENSE) (MIT) · [docs/screenshots/README.md](docs/screenshots/README.md) (screenshot capture guide).
 
 ## Highlights
 
@@ -66,7 +68,14 @@ docker compose down
 2. **Frontend on Vercel (`client/vercel.json`)**:
    - Import the repo with Root Directory set to `client`. `client/vercel.json` configures SPA rewrites to `/index.html` and mirrors the security/privacy headers and CSP from `client/nginx.conf`.
    - Set `VITE_SIGNALING_URL` to your deployed `wss://` Render URL (e.g. `wss://zero-trace-print-drop-signaling.onrender.com`), then redeploy so Vite bakes it into the static bundle.
-3. **Important Operational Notes**:
+3. **Post-Deploy Verification (`server/scripts/verify_live.mjs`)**:
+   - After both services are live, verify `GET /healthz` (aggregate-only fields), WebSocket handshake with your frontend origin, room pairing, and bidirectional SDP/ICE relay (45s cold-start timeout):
+   ```bash
+   cd ~/Projects/zero-trace-print-drop/server
+   node scripts/verify_live.mjs --api https://<your-signaling-host> --origin https://<your-frontend-host>
+   ```
+   - Optionally pass `--ws wss://<your-signaling-host>/custom-path` if your WebSocket path differs from `/ws`.
+4. **Important Operational Notes**:
    - Free-tier cloud web services typically sleep/cold-start after inactivity, so the first WebSocket handshake may pause briefly while the signaling instance wakes.
    - Strict symmetric NATs or campus Wi-Fi with client isolation may still require configuring a TURN relay (`deploy/turnserver.conf.example`) via `VITE_TURN_URL`, `VITE_TURN_USERNAME`, and `VITE_TURN_CREDENTIAL`.
 
@@ -142,12 +151,15 @@ zero-trace-print-drop/
 │   └── screenshots/README.md  # Manual screenshot guide & README snippet
 ├── deploy/                    # Optional self-hosted coturn TURN reference
 ├── server/                    # Node.js HTTP + WebSocket signaling server
-│   ├── scripts/smoke_check.mjs
+│   ├── scripts/
+│   │   ├── smoke_check.mjs
+│   │   └── verify_live.mjs
 │   ├── src/index.js
 │   ├── tests/signaling.test.mjs
 │   ├── Dockerfile
 │   └── .env.example
 ├── client/                    # React 19 + Vite + Tailwind CSS v4 frontend
+│   ├── public/favicon.svg     # Minimalist inline SVG favicon
 │   ├── src/
 │   │   ├── components/        # Workspace, Preview, Print Sandbox, ID-Card Composer
 │   │   ├── hooks/             # useSignaling.js, useWebRTC.js
@@ -157,6 +169,9 @@ zero-trace-print-drop/
 │   ├── nginx.conf
 │   ├── vercel.json
 │   └── .env.example
+├── CHANGELOG.md               # Release notes and milestone history
+├── LICENSE                    # MIT License
+├── SECURITY.md                # Security policy, guarantees & honest limitations
 ├── docker-compose.yml         # Local production-like Nginx + signaling stack
 ├── render.yaml                # Render Blueprint for Node signaling server
 └── README.md

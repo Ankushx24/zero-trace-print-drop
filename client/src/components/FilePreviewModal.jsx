@@ -17,12 +17,40 @@ function isPdfMime(mimeType, name) {
   return typeof name === "string" && name.toLowerCase().endsWith(".pdf");
 }
 
+function isEditableTarget(target) {
+  if (!target || typeof target !== "object") return false;
+  if (target.isContentEditable) return true;
+  const tag =
+    typeof target.tagName === "string" ? target.tagName.toUpperCase() : "";
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag === "INPUT") {
+    const type =
+      typeof target.type === "string" ? target.type.toLowerCase() : "text";
+    return ![
+      "button",
+      "submit",
+      "reset",
+      "checkbox",
+      "radio",
+      "range",
+      "file",
+    ].includes(type);
+  }
+  return false;
+}
+
 export function FilePreviewModal({ file, previewUrl, onClose, onWipe }) {
   useEffect(() => {
     const onKeyDown = (event) => {
-      if (event.key === "Escape") {
-        onClose();
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        isEditableTarget(event.target)
+      ) {
+        return;
       }
+      onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

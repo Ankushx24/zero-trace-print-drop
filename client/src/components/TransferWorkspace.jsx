@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -28,9 +28,12 @@ import {
   shortHash,
   validateFileForTransfer,
 } from "../utils/transferProtocol.js";
+import { formatCountdown } from "../utils/roomHash.js";
 import { FilePreviewModal } from "./FilePreviewModal.jsx";
 import { PrintSandboxModal } from "./PrintSandboxModal.jsx";
 import { IdCardComposer } from "./IdCardComposer.jsx";
+
+const IDLE_AUTO_WIPE_SECONDS = 600;
 
 function isPreviewable(file) {
   if (!file) return false;
@@ -209,6 +212,63 @@ export function TransferWorkspace({
   const [previewState, setPreviewState] = useState(null);
   const [printState, setPrintState] = useState(null);
   const [idComposerOpen, setIdComposerOpen] = useState(false);
+  const [autoWipeIdleEnabled, setAutoWipeIdleEnabled] = useState(true);
+  const [idleRemainingSec, setIdleRemainingSec] = useState(
+    IDLE_AUTO_WIPE_SECONDS
+  );
+  const [autoWipedNotice, setAutoWipedNotice] = useState(false);
+
+  const lastActivityRef = useRef(Date.now());
+  const onWipeAllRef = useRef(onWipeAll);
+  useEffect(() => {
+    onWipeAllRef.current = onWipeAll;
+  }, [onWipeAll]);
+
+  const hasReceivedFiles = receivedFiles.length > 0;
+  const latestReceivedId = receivedFiles[0]?.transferId ?? null;
+
+  const resetIdleTimer = useCallback(() => {
+    lastActivityRef.current = Date.now();
+    setIdleRemainingSec(IDLE_AUTO_WIPE_SECONDS);
+  }, []);
+
+  // Reset idle countdown on file arrival and clear any prior auto-wipe notice.
+  useEffect(() => {
+    if (hasReceivedFiles) {
+      resetIdleTimer();
+      setAutoWipedNotice(false);
+    }
+  }, [hasReceivedFiles, latestReceivedId, receivedFiles.length, resetIdleTimer]);
+
+  // Auto-wipe idle RAM files after 10 minutes of inactivity when enabled.
+  useEffect(() => {
+    if (!autoWipeIdleEnabled || !hasReceivedFiles) {
+      setIdleRemainingSec(IDLE_AUTO_WIPE_SECONDS);
+      return undefined;
+    }
+
+    lastActivityRef.current = Date.now();
+    setIdleRemainingSec(IDLE_AUTO_WIPE_SECONDS);
+
+    const timer = setInterval(() => {
+      const elapsedSec = Math.floor(
+        (Date.now() - lastActivityRef.current) / 1000
+      );
+      const remaining = Math.max(0, IDLE_AUTO_WIPE_SECONDS - elapsedSec);
+      setIdleRemainingSec(remaining);
+      if (remaining === 0) {
+        clearInterval(timer);
+        setPreviewState(null);
+        setPrintState(null);
+        setIdComposerOpen(false);
+        onWipeAllRef.current();
+        setAutoWipedNotice(true);
+        setIdleRemainingSec(IDLE_AUTO_WIPE_SECONDS);
+      }
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [autoWipeIdleEnabled, hasReceivedFiles]);
 
   const isTransferActive =
     transfer &&
@@ -256,12 +316,14 @@ export function TransferWorkspace({
   const handleOpenPreview = (file) => {
     const url = onGetPreviewUrl(file.transferId);
     if (!url) return;
+    resetIdleTimer();
     setPreviewState({ file, url });
   };
 
   const handleOpenPrint = (file) => {
     const url = onGetPreviewUrl(file.transferId);
     if (!url) return;
+    resetIdleTimer();
     setPreviewState(null);
     setPrintState({ file, url });
   };
@@ -279,6 +341,7 @@ export function TransferWorkspace({
   const handleWipeAllClick = () => {
     setPreviewState(null);
     setPrintState(null);
+    setAutoWipedNotice(false);
     onWipeAll();
   };
 
@@ -583,6 +646,55 @@ export function TransferWorkspace({
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs text-slate-600">
+              <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-700 select-none">
+                <input
+                  type="checkbox"
+                  checked={autoWipeIdleEnabled}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    setAutoWipeIdleEnabled(checked);
+                    if (checked) {
+                      resetIdleTimer();
+                    }
+                  }}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                />
+                <span>Auto-wipe idle RAM files (10 min)</span>
+              </label>
+
+              {autoWipeIdleEnabled && hasReceivedFiles && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 font-mono text-[11px] font-medium text-slate-600"
+                  title="Idle auto-wipe countdown (resets on preview, print, or new file)"
+                >
+                  <Clock className="h-3 w-3 text-slate-400" />
+                  {formatCountdown(idleRemainingSec)}
+                </span>
+              )}
+            </div>
+
+            {autoWipedNotice && !hasReceivedFiles && (
+              <div
+                className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900"
+                role="status"
+                aria-live="polite"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                  Memory auto-wiped after inactivity
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAutoWipedNotice(false)}
+                  className="inline-flex h-5 w-5 items-center justify-center rounded text-amber-700 transition hover:bg-amber-100"
+                  aria-label="Dismiss auto-wipe notice"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
             {receivedFiles.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-8 text-center">
                 <p className="text-sm font-medium text-slate-700">
@@ -707,6 +819,7 @@ export function TransferWorkspace({
         <PrintSandboxModal
           file={printState.file}
           previewUrl={printState.url}
+          onActivity={resetIdleTimer}
           onClose={() => setPrintState(null)}
           onWipe={handleWipeSingle}
         />
@@ -717,6 +830,7 @@ export function TransferWorkspace({
           receivedFiles={receivedFiles}
           onGetPreviewUrl={onGetPreviewUrl}
           onWipeFile={handleWipeSingle}
+          onActivity={resetIdleTimer}
           onClose={() => setIdComposerOpen(false)}
         />
       )}

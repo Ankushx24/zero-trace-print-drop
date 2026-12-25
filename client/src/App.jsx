@@ -20,6 +20,12 @@ import { useSignaling } from "./hooks/useSignaling.js";
 import { useWebRTC } from "./hooks/useWebRTC.js";
 import { TransferWorkspace } from "./components/TransferWorkspace.jsx";
 import { describeCandidateType } from "./utils/printComposer.js";
+import {
+  ROOM_CODE_LENGTH,
+  buildRoomShareUrl,
+  formatCountdown,
+  parseRoomFromHash,
+} from "./utils/roomHash.js";
 
 const STATUS_META = {
   disconnected: {
@@ -54,32 +60,10 @@ const STATUS_META = {
   },
 };
 
-function formatCountdown(expiresAt, now) {
-  if (!expiresAt) return null;
-  const remainingSec = Math.max(0, Math.floor((expiresAt - now) / 1000));
-  const mins = Math.floor(remainingSec / 60);
-  const secs = remainingSec % 60;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
-
-function getInitialRoomParam() {
-  if (typeof window === "undefined") return "";
-  const params = new URLSearchParams(window.location.search);
-  const raw = params.get("room");
-  if (!raw) return "";
-  return raw
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, "")
-    .slice(0, 6);
-}
-
 export default function App() {
-  const initialRoomParam = useMemo(() => getInitialRoomParam(), []);
-  const [activeTab, setActiveTab] = useState(
-    initialRoomParam ? "send" : "receive"
-  );
-  const [joinCodeInput, setJoinCodeInput] = useState(initialRoomParam);
+  const [activeTab, setActiveTab] = useState("receive");
+  const [joinCodeInput, setJoinCodeInput] = useState("");
+  const [qrLoadedHint, setQrLoadedHint] = useState(false);
   const [copiedField, setCopiedField] = useState(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -116,6 +100,20 @@ export default function App() {
   } = useWebRTC({ sendSignal, subscribeSignaling });
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    const parsed = parseRoomFromHash(window.location.hash);
+    if (!parsed) return;
+    setActiveTab("send");
+    setJoinCodeInput(parsed);
+    setQrLoadedHint(true);
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname + window.location.search
+    );
+  }, []);
+
+  useEffect(() => {
     if (!expiresAt) return undefined;
     setNow(Date.now());
     const timer = setInterval(() => {
@@ -126,13 +124,13 @@ export default function App() {
 
   const joinUrl = useMemo(() => {
     if (!roomCode || typeof window === "undefined") return "";
-    return `${window.location.origin}/?room=${roomCode}`;
+    return buildRoomShareUrl(window.location.origin, roomCode);
   }, [roomCode]);
 
-  const countdown = useMemo(
-    () => formatCountdown(expiresAt, now),
-    [expiresAt, now]
-  );
+  const countdown = useMemo(() => {
+    if (!expiresAt) return null;
+    return formatCountdown(Math.floor((expiresAt - now) / 1000));
+  }, [expiresAt, now]);
 
   const statusMeta = STATUS_META[status] || STATUS_META.disconnected;
   const StatusIcon = statusMeta.icon;
@@ -202,10 +200,14 @@ export default function App() {
   const handleTabSwitch = (nextTab) => {
     if (nextTab === activeTab) return;
     setActiveTab(nextTab);
+    if (nextTab !== "send") {
+      setQrLoadedHint(false);
+    }
   };
 
   const handleJoinSubmit = (event) => {
     event.preventDefault();
+    setQrLoadedHint(false);
     joinRoom(joinCodeInput);
   };
 
@@ -213,12 +215,16 @@ export default function App() {
     const cleaned = event.target.value
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, "")
-      .slice(0, 6);
+      .slice(0, ROOM_CODE_LENGTH);
     setJoinCodeInput(cleaned);
+    if (qrLoadedHint) {
+      setQrLoadedHint(false);
+    }
   };
 
   const handleReset = () => {
     leaveRoom();
+    setQrLoadedHint(false);
     if (activeTab === "send") {
       setJoinCodeInput("");
     }
@@ -242,6 +248,7 @@ export default function App() {
     leaveRoom();
     setActiveTab("receive");
     setJoinCodeInput("");
+    setQrLoadedHint(false);
     createRoom();
   };
 
@@ -534,20 +541,32 @@ export default function App() {
                           autoComplete="off"
                           autoCapitalize="characters"
                           spellCheck="false"
-                          maxLength={6}
+                          maxLength={ROOM_CODE_LENGTH}
                           className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.35em] text-slate-900 uppercase placeholder:text-slate-300 focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 focus:outline-none"
                         />
-                        {joinCodeInput.length > 0 && joinCodeInput.length < 6 && (
-                          <p className="mt-1.5 text-center text-xs text-amber-700">
-                            Enter all 6 characters ({joinCodeInput.length}/6) to join.
-                          </p>
-                        )}
+                        {qrLoadedHint &&
+                          joinCodeInput.length === ROOM_CODE_LENGTH && (
+                            <p
+                              className="mt-2 text-center text-xs font-medium text-emerald-700"
+                              role="status"
+                            >
+                              Room code loaded from QR — tap Join Room
+                            </p>
+                          )}
+                        {joinCodeInput.length > 0 &&
+                          joinCodeInput.length < ROOM_CODE_LENGTH && (
+                            <p className="mt-1.5 text-center text-xs text-amber-700">
+                              Enter all {ROOM_CODE_LENGTH} characters (
+                              {joinCodeInput.length}/{ROOM_CODE_LENGTH}) to join.
+                            </p>
+                          )}
                       </div>
 
                       <button
                         type="submit"
                         disabled={
-                          joinCodeInput.length !== 6 || status === "connecting"
+                          joinCodeInput.length !== ROOM_CODE_LENGTH ||
+                          status === "connecting"
                         }
                         className="inline-flex w-full items-center justify-center rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
                       >

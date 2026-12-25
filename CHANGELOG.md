@@ -2,6 +2,18 @@
 
 All notable changes to Zero-Trace Print-Shop & Campus P2P File Drop are documented in this file.
 
+## [1.1.0] - 2026-12-25
+
+### Added
+- Privacy-safe QR deep-linking helper (`client/src/utils/roomHash.js`) exporting `normalizeRoomCode`, `buildRoomShareUrl`, `parseRoomFromHash`, and `formatCountdown`, plus unit tests (`client/tests/roomHash.test.mjs`).
+- Kiosk **Auto-wipe idle RAM files (10 min)** toggle (default ON) in the Receive tab with a subtle `MM:SS` countdown shown only when un-wiped files exist in memory, timer reset on file arrival/preview/print, automatic `ObjectURL` revocation on expiry, and a `"Memory auto-wiped after inactivity"` status note.
+- Product launch kit (`docs/PRODUCT_LAUNCH.md`) with `v1.1.0` release notes, honest launch post draft, Service Worker / `#room=` rationale, and optional Docker Hub publish snippet.
+
+### Changed
+- Switched QR share URLs from `?room=<CODE>` to URL hash fragments (`#room=<CODE>`). On mount, `App.jsx` parses `#room=`, switches to the **Send** tab, pre-fills the room code with a `"Room code loaded from QR — tap Join Room"` hint (no auto-send), and immediately scrubs the hash via `history.replaceState`. Query-string `?room=` values are explicitly ignored.
+- Hardened `Escape` key handling across `FilePreviewModal`, `PrintSandboxModal`, and `IdCardComposer` to ignore IME composition, prevented events, and focused text inputs / `<select>` / `<textarea>` controls.
+- Bumped `server/package.json` and `client/package.json` (and matching `package-lock.json` files) to `1.1.0` and updated `README.md`.
+
 ## [1.0.0] - 2026-12-24
 
 ### Added

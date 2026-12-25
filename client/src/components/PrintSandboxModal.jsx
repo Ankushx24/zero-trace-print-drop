@@ -53,7 +53,35 @@ function PurposeWatermarkLayer({ text, compact = false }) {
   );
 }
 
-export function PrintSandboxModal({ file, previewUrl, onClose, onWipe }) {
+function isEditableTarget(target) {
+  if (!target || typeof target !== "object") return false;
+  if (target.isContentEditable) return true;
+  const tag =
+    typeof target.tagName === "string" ? target.tagName.toUpperCase() : "";
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag === "INPUT") {
+    const type =
+      typeof target.type === "string" ? target.type.toLowerCase() : "text";
+    return ![
+      "button",
+      "submit",
+      "reset",
+      "checkbox",
+      "radio",
+      "range",
+      "file",
+    ].includes(type);
+  }
+  return false;
+}
+
+export function PrintSandboxModal({
+  file,
+  previewUrl,
+  onActivity,
+  onClose,
+  onWipe,
+}) {
   const isImage = Boolean(file && isImageMime(file.mimeType));
   const isPdf = Boolean(file && isPdfMime(file.mimeType, file.name));
 
@@ -98,12 +126,18 @@ export function PrintSandboxModal({ file, previewUrl, onClose, onWipe }) {
     };
   }, [isImage, orientation]);
 
-  // Escape key closes modal unless actively inside print call.
+  // Escape key closes modal safely without interrupting text input or select focus.
   useEffect(() => {
     const onKeyDown = (event) => {
-      if (event.key === "Escape") {
-        onClose();
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        isEditableTarget(event.target)
+      ) {
+        return;
       }
+      onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -128,6 +162,7 @@ export function PrintSandboxModal({ file, previewUrl, onClose, onWipe }) {
   const isPhotocopy = colorMode === "bw";
 
   const handlePrintClick = () => {
+    onActivity?.();
     pendingAutoWipeRef.current = autoWipe;
     setPrinting(true);
     // Allow React to flush any state before opening the blocking system print dialog.

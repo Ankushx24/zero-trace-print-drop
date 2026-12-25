@@ -1,6 +1,6 @@
 # Zero-Trace Print-Shop & Campus P2P File Drop
 
-![Version 1.0.0](https://img.shields.io/badge/Release-v1.0.0-0f172a)
+![Version 1.1.0](https://img.shields.io/badge/Release-v1.1.0-0f172a)
 ![License: MIT](https://img.shields.io/badge/License-MIT-emerald)
 ![Node.js 22](https://img.shields.io/badge/Node.js-22_LTS-339933?logo=node.js&logoColor=white)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=0f172a)
@@ -11,13 +11,14 @@
 
 A privacy-first peer-to-peer file drop for print shops and campus kiosks. Customers scan a QR code or enter a 6-character code to send documents **directly from phone to shop PC** over an encrypted WebRTC `RTCDataChannel` — **no login, no cloud uploads, no database, and no files left in `Downloads/`.**
 
-> Documentation: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Mermaid diagrams, threat model, and module guide) · [docs/INTERVIEW_PREP.md](docs/INTERVIEW_PREP.md) (elevator pitch, demo script, Q&A, resume bullets) · [SECURITY.md](SECURITY.md) (vulnerability reporting & guarantees) · [CHANGELOG.md](CHANGELOG.md) (release history) · [LICENSE](LICENSE) (MIT) · [docs/screenshots/README.md](docs/screenshots/README.md) (screenshot capture guide).
+> Documentation: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Mermaid diagrams, threat model, and module guide) · [docs/PRODUCT_LAUNCH.md](docs/PRODUCT_LAUNCH.md) (`v1.1.0` release notes, launch draft, `#room=` rationale & Docker Hub snippet) · [docs/INTERVIEW_PREP.md](docs/INTERVIEW_PREP.md) (elevator pitch, demo script, Q&A, resume bullets) · [SECURITY.md](SECURITY.md) (vulnerability reporting & guarantees) · [CHANGELOG.md](CHANGELOG.md) (release history) · [LICENSE](LICENSE) (MIT) · [docs/screenshots/README.md](docs/screenshots/README.md) (screenshot capture guide).
 
 ## Highlights
 
 - **Zero-Trace Signaling (`server/`)**: Lightweight Node.js `http` + `ws` server with in-memory rooms, 6-character unambiguous codes, strict 2-peer cap, TTL auto-expiry, 30s `ping`/`pong` heartbeat, configurable `ALLOWED_ORIGINS`, sliding-window rate limits, `MAX_PAYLOAD_BYTES` guard, and aggregate-only `GET /healthz` (`{ status, uptimeSec, activeRooms }`). No room codes, filenames, SDP payloads, or IPs are logged.
 - **Native WebRTC File Engine (`client/`)**: Direct `RTCPeerConnection` + ordered `RTCDataChannel` with glare-free offer/answer roles, trickle-ICE buffering, `16 KiB` chunks with `bufferedamountlow` backpressure, `100 MiB` RAM cap, live progress/speed/ETA, cancel/abort handling, and end-to-end Web Crypto **SHA-256** verification.
-- **Zero Persistent Browser Storage**: Received files stay strictly as React RAM `Blob`s — no `localStorage`, `sessionStorage`, `IndexedDB`, or automatic disk downloads (enforced by automated tests and CI).
+- **Privacy-Safe QR Deep-Linking & Kiosk Auto-Wipe**: Room QR codes encode `<origin>/#room=<CODE>` hash fragments (never sent in HTTP requests, server logs, or `Referer` headers) and scrub the hash on mount via `history.replaceState` after pre-filling the **Send** tab. The **Receive** tab includes a default-ON 10-minute idle auto-wipe toggle that revokes all `ObjectURL`s after inactivity.
+- **Zero Persistent Browser Storage**: Received files stay strictly as React RAM `Blob`s — no `localStorage`, `sessionStorage`, `IndexedDB`, caching Service Worker, or automatic disk downloads (enforced by automated tests and CI).
 - **Print-Only CSS Sandbox**: Isolated body-portal `@media print` sheet with Portrait/Landscape, **B&W Photocopy** filter, Fit/Actual Size, editable **Purpose Watermark** (`For verification only — DD/MM/YYYY`), and default-ON `afterprint` auto-wipe.
 - **A4 ID-Card Sheet Composer**: True physical **ID-1 (`85.6 × 53.98 mm`)** Front & Back layout on **A4 (`210 × 297 mm`)** with dashed cut guides, Stacked/Side-by-Side modes, clamped readability scaling (`1.0×`–`1.4×`), Rotate 90°, Swap, Grayscale, Purpose Watermark, and RAM-only local file testing.
 - **NAT Diagnostics & Recovery**: Live `pc.getStats()` badge shows `host` (**Same LAN**), `srflx` (**STUN Direct**), or `relay` (**TURN Relay**). When ICE disconnects or fails, the UI offers **Retry / Create New Room** with guidance for optional `coturn` TURN deployment.
@@ -148,6 +149,7 @@ zero-trace-print-drop/
 ├── docs/
 │   ├── ARCHITECTURE.md        # Mermaid diagrams, threat model, deployment notes
 │   ├── INTERVIEW_PREP.md      # Elevator pitch, 60s demo script, 10 Q&As, resume bullets
+│   ├── PRODUCT_LAUNCH.md      # v1.1.0 release notes, launch draft & Docker Hub snippet
 │   └── screenshots/README.md  # Manual screenshot guide & README snippet
 ├── deploy/                    # Optional self-hosted coturn TURN reference
 ├── server/                    # Node.js HTTP + WebSocket signaling server
@@ -163,8 +165,8 @@ zero-trace-print-drop/
 │   ├── src/
 │   │   ├── components/        # Workspace, Preview, Print Sandbox, ID-Card Composer
 │   │   ├── hooks/             # useSignaling.js, useWebRTC.js
-│   │   └── utils/             # transferProtocol.js, printComposer.js
-│   ├── tests/                 # Protocol, print math & zero-trace storage tests
+│   │   └── utils/             # transferProtocol.js, printComposer.js, roomHash.js
+│   ├── tests/                 # Protocol, print math, roomHash & zero-trace storage tests
 │   ├── Dockerfile
 │   ├── nginx.conf
 │   ├── vercel.json

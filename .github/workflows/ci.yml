@@ -47,6 +47,10 @@ jobs:
         working-directory: client
         run: npm run build
 
+      - name: Run client bundle privacy & size audit
+        working-directory: client
+        run: npm run audit
+
       - name: Zero-trace & repository hygiene checks
         run: |
           set -euo pipefail

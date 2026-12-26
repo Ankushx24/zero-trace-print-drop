@@ -2,6 +2,19 @@
 
 All notable changes to Zero-Trace Print-Shop & Campus P2P File Drop are documented in this file.
 
+## [1.2.0] - 2026-12-26
+
+### Added
+- Signaling concurrency & zero-leak benchmark (`server/scripts/bench_signaling.mjs`) using Node stdlib + `ws` (25 concurrent room pairs / 50 WS clients, 75 SDP/ICE relays, p50/p95 latencies, `/proc/<pid>/status` RSS sampling, and `activeRooms === 0` verification with 30s safety timeout).
+- Built-bundle privacy & size audit (`client/scripts/audit_bundle.mjs`) using Node stdlib (`fs`, `path`, `zlib`), wired as `npm run audit` in `client/package.json` and executed after `npm run build` in `.github/workflows/ci.yml`.
+- React `ErrorBoundary` (`client/src/components/ErrorBoundary.jsx`) wrapping the main workspace in `App.jsx` with a **"Reset & Wipe Memory"** recovery action.
+- Compact `aria-live="polite"` status announcements in `TransferWorkspace.jsx` for peer DataChannel connection, file SHA-256 verification/mismatch, manual wipe, and idle auto-wipe events.
+
+### Changed
+- Improved unexpected WebSocket disconnect handling in `useSignaling.js` (`CONNECTION_LOST` error state with `disconnected` status when a room socket drops unexpectedly) and added inline **Reconnect** / **Create New Room** recovery actions in `App.jsx`.
+- Added mount/unmount focus restoration (`previousFocusRef`) on `FilePreviewModal`, `PrintSandboxModal`, and `IdCardComposer`.
+- Bumped `server/package.json` and `client/package.json` (and matching `package-lock.json` files) to `1.2.0` and documented measured benchmark and bundle audit results in `README.md`.
+
 ## [1.1.0] - 2026-12-25
 
 ### Added

@@ -217,8 +217,12 @@ export function TransferWorkspace({
     IDLE_AUTO_WIPE_SECONDS
   );
   const [autoWipedNotice, setAutoWipedNotice] = useState(false);
+  const [liveAnnouncement, setLiveAnnouncement] = useState("");
 
   const lastActivityRef = useRef(Date.now());
+  const prevChannelOpenRef = useRef(channelOpen);
+  const lastAnnouncedReceivedIdRef = useRef(null);
+  const lastVerifiedSentCountRef = useRef(0);
   const onWipeAllRef = useRef(onWipeAll);
   useEffect(() => {
     onWipeAllRef.current = onWipeAll;
@@ -226,11 +230,44 @@ export function TransferWorkspace({
 
   const hasReceivedFiles = receivedFiles.length > 0;
   const latestReceivedId = receivedFiles[0]?.transferId ?? null;
+  const verifiedSentCount = sentFiles.filter(
+    (item) => item.ackStatus === "verified"
+  ).length;
 
   const resetIdleTimer = useCallback(() => {
     lastActivityRef.current = Date.now();
     setIdleRemainingSec(IDLE_AUTO_WIPE_SECONDS);
   }, []);
+
+  // Announce peer DataChannel connection transitions for screen readers.
+  useEffect(() => {
+    if (!prevChannelOpenRef.current && channelOpen) {
+      setLiveAnnouncement("Peer connected. Direct DataChannel ready.");
+    }
+    prevChannelOpenRef.current = channelOpen;
+  }, [channelOpen]);
+
+  // Announce received file SHA-256 verification status.
+  useEffect(() => {
+    if (!latestReceivedId || latestReceivedId === lastAnnouncedReceivedIdRef.current) {
+      return;
+    }
+    lastAnnouncedReceivedIdRef.current = latestReceivedId;
+    const latest = receivedFiles[0];
+    setLiveAnnouncement(
+      latest?.verified
+        ? "File received and SHA-256 verified."
+        : "File received with SHA-256 hash mismatch."
+    );
+  }, [latestReceivedId, receivedFiles]);
+
+  // Announce sender-side SHA-256 ACK verification.
+  useEffect(() => {
+    if (verifiedSentCount > lastVerifiedSentCountRef.current) {
+      setLiveAnnouncement("Sent file SHA-256 verified by receiver.");
+    }
+    lastVerifiedSentCountRef.current = verifiedSentCount;
+  }, [verifiedSentCount]);
 
   // Reset idle countdown on file arrival and clear any prior auto-wipe notice.
   useEffect(() => {
@@ -263,6 +300,7 @@ export function TransferWorkspace({
         setIdComposerOpen(false);
         onWipeAllRef.current();
         setAutoWipedNotice(true);
+        setLiveAnnouncement("Memory auto-wiped after inactivity.");
         setIdleRemainingSec(IDLE_AUTO_WIPE_SECONDS);
       }
     }, 1000);
@@ -336,6 +374,7 @@ export function TransferWorkspace({
       setPrintState(null);
     }
     onWipeFile(transferId);
+    setLiveAnnouncement("File wiped from memory.");
   };
 
   const handleWipeAllClick = () => {
@@ -343,6 +382,7 @@ export function TransferWorkspace({
     setPrintState(null);
     setAutoWipedNotice(false);
     onWipeAll();
+    setLiveAnnouncement("All received files wiped from memory.");
   };
 
   const canSend =
@@ -353,6 +393,9 @@ export function TransferWorkspace({
 
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {liveAnnouncement}
+      </div>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-3.5">
         <div>

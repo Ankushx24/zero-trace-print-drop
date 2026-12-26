@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import {
   AlertTriangle,
   FileText,
@@ -40,6 +40,20 @@ function isEditableTarget(target) {
 }
 
 export function FilePreviewModal({ file, previewUrl, onClose, onWipe }) {
+  const previousFocusRef = useRef(null);
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      previousFocusRef.current = document.activeElement;
+    }
+    return () => {
+      const target = previousFocusRef.current;
+      if (target && target.isConnected && typeof target.focus === "function") {
+        target.focus();
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (event) => {
       if (

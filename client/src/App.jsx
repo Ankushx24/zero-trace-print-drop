@@ -19,6 +19,7 @@ import {
 import { useSignaling } from "./hooks/useSignaling.js";
 import { useWebRTC } from "./hooks/useWebRTC.js";
 import { TransferWorkspace } from "./components/TransferWorkspace.jsx";
+import { ErrorBoundary } from "./components/ErrorBoundary.jsx";
 import { describeCandidateType } from "./utils/printComposer.js";
 import {
   ROOM_CODE_LENGTH,
@@ -252,8 +253,26 @@ export default function App() {
     createRoom();
   };
 
+  const handleEmergencyReset = () => {
+    leaveRoom();
+    wipeAllReceivedFiles();
+    setActiveTab("receive");
+    setJoinCodeInput("");
+    setQrLoadedHint(false);
+  };
+
+  const showReconnectAction = Boolean(
+    error &&
+      (error.code === "CONNECTION_LOST" ||
+        error.code === "CONNECTION_ERROR" ||
+        error.code === "ROOM_EXPIRED")
+  );
+
   const showResetButton =
-    Boolean(roomCode) || status === "connecting" || status === "error";
+    Boolean(roomCode) ||
+    status === "connecting" ||
+    status === "error" ||
+    Boolean(error);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 print:hidden">
@@ -308,6 +327,7 @@ export default function App() {
 
         {/* Main Card */}
         <main className="flex-1 space-y-5">
+          <ErrorBoundary onReset={handleEmergencyReset}>
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             {/* Tabs */}
             <div
@@ -350,14 +370,37 @@ export default function App() {
               {/* Error Banner */}
               {error && (
                 <div
-                  className="mb-5 flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+                  className="mb-5 flex flex-col gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 sm:flex-row sm:items-center sm:justify-between"
                   role="alert"
                 >
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-                  <div>
-                    <p className="font-semibold">{error.code}</p>
-                    <p className="mt-0.5 text-rose-700">{error.message}</p>
+                  <div className="flex items-start gap-3">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                    <div>
+                      <p className="font-semibold">{error.code}</p>
+                      <p className="mt-0.5 text-rose-700">{error.message}</p>
+                    </div>
                   </div>
+                  {showReconnectAction && (
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      {activeTab === "send" &&
+                        joinCodeInput.length === ROOM_CODE_LENGTH && (
+                          <button
+                            type="button"
+                            onClick={() => joinRoom(joinCodeInput)}
+                            className="inline-flex items-center rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 transition hover:bg-rose-100"
+                          >
+                            Reconnect
+                          </button>
+                        )}
+                      <button
+                        type="button"
+                        onClick={handleCreateNewRoom}
+                        className="inline-flex items-center rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800"
+                      >
+                        Create New Room
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -612,6 +655,7 @@ export default function App() {
             onRetryConnection={roomCode ? handleRetryConnection : null}
             onCreateNewRoom={handleCreateNewRoom}
           />
+          </ErrorBoundary>
         </main>
 
         {/* Footer */}

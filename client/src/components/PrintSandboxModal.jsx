@@ -96,7 +96,21 @@ export function PrintSandboxModal({
   const [printing, setPrinting] = useState(false);
 
   const pendingAutoWipeRef = useRef(false);
+  const previousFocusRef = useRef(null);
   const todayLabel = useMemo(() => formatDateDDMMYYYY(new Date()), []);
+
+  // Restore focus to the trigger element when the modal closes.
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      previousFocusRef.current = document.activeElement;
+    }
+    return () => {
+      const target = previousFocusRef.current;
+      if (target && target.isConnected && typeof target.focus === "function") {
+        target.focus();
+      }
+    };
+  }, []);
   const watermarkText = useMemo(
     () =>
       watermarkEnabled

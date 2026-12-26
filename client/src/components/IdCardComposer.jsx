@@ -260,7 +260,21 @@ export function IdCardComposer({
   const [localError, setLocalError] = useState(null);
 
   const localUrlsRef = useRef(new Set());
+  const previousFocusRef = useRef(null);
   const todayLabel = useMemo(() => formatDateDDMMYYYY(new Date()), []);
+
+  // Restore focus to the trigger element when the composer closes.
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      previousFocusRef.current = document.activeElement;
+    }
+    return () => {
+      const target = previousFocusRef.current;
+      if (target && target.isConnected && typeof target.focus === "function") {
+        target.focus();
+      }
+    };
+  }, []);
 
   const watermarkText = useMemo(
     () =>

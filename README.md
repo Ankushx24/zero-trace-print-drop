@@ -1,6 +1,6 @@
 # Zero-Trace Print-Shop & Campus P2P File Drop
 
-![Version 1.1.0](https://img.shields.io/badge/Release-v1.1.0-0f172a)
+![Version 1.2.0](https://img.shields.io/badge/Release-v1.2.0-0f172a)
 ![License: MIT](https://img.shields.io/badge/License-MIT-emerald)
 ![Node.js 22](https://img.shields.io/badge/Node.js-22_LTS-339933?logo=node.js&logoColor=white)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=0f172a)
@@ -113,12 +113,48 @@ cd ~/Projects/zero-trace-print-drop/server && node --test tests/*.test.mjs
 # End-to-end signaling smoke check (spawns server on ephemeral port with ALLOWED_ORIGINS)
 cd ~/Projects/zero-trace-print-drop/server && node scripts/smoke_check.mjs
 
+# Signaling concurrency & zero-leak benchmark (25 pairs / 50 WS clients)
+cd ~/Projects/zero-trace-print-drop/server && node scripts/bench_signaling.mjs
+
 # Client unit tests & zero-storage audit
 cd ~/Projects/zero-trace-print-drop/client && node --test tests/*.test.mjs
 
-# Client production build
-cd ~/Projects/zero-trace-print-drop/client && npm run build
+# Client production build & built-bundle privacy/size audit
+cd ~/Projects/zero-trace-print-drop/client && npm run build && npm run audit
 ```
+
+## Measured Performance & Bundle Audit (`v1.2.0`)
+
+Actual outputs measured locally in WSL Ubuntu (Node.js 22):
+
+### Signaling Benchmark (`server/scripts/bench_signaling.mjs`)
+
+25 concurrent room pairs (50 WebSocket clients), 75 SDP/ICE relays, total runtime **112.78 ms**:
+
+| Metric | Value |
+| --- | --- |
+| Concurrent pairs / sockets | 25 pairs / 50 WS clients |
+| Active rooms at peak | 25 |
+| Create room latency (p50 / p95) | 5.23 ms / 8.91 ms |
+| Join room latency (p50 / p95) | 2.89 ms / 3.74 ms |
+| SDP/ICE relay latency (p50 / p95) | 3.45 ms / 4.60 ms |
+| Active rooms after disconnect | 0 (verified 0) |
+| Server RSS (boot / peak / post) | 66.41 MiB / 67.91 MiB / 68.29 MiB |
+| Server RSS delta (peak / post) | +1.50 MiB / +1.88 MiB |
+
+### Built-Bundle Privacy & Size Audit (`client/scripts/audit_bundle.mjs`)
+
+Sizes reported as `bytes / 1024` (binary KiB; gzip via `zlib.gzipSync`):
+
+| Asset | Raw | Gzip |
+| --- | ---: | ---: |
+| `assets/index-D4ZoZMyb.js` | 343.72 kB | 100.14 kB |
+| `assets/index-DKKWlV2O.css` | 32.62 kB | 6.75 kB |
+| `index.html` | 1.16 kB | 0.61 kB |
+| **Total (JS/CSS/HTML)** | **377.50 kB** | **107.50 kB** |
+
+- Zero external `http(s)` `<script>` or `<link>` CDN tags in `dist/index.html`.
+- Zero `localStorage`/`sessionStorage`/`indexedDB` API calls in `client/src/` (informational scan notes the literal UI copy string `localStorage` in `dist/assets/index-D4ZoZMyb.js`).
 
 ## Environment Variables
 
@@ -154,6 +190,7 @@ zero-trace-print-drop/
 ├── deploy/                    # Optional self-hosted coturn TURN reference
 ├── server/                    # Node.js HTTP + WebSocket signaling server
 │   ├── scripts/
+│   │   ├── bench_signaling.mjs
 │   │   ├── smoke_check.mjs
 │   │   └── verify_live.mjs
 │   ├── src/index.js
@@ -162,8 +199,10 @@ zero-trace-print-drop/
 │   └── .env.example
 ├── client/                    # React 19 + Vite + Tailwind CSS v4 frontend
 │   ├── public/favicon.svg     # Minimalist inline SVG favicon
+│   ├── scripts/
+│   │   └── audit_bundle.mjs   # Built-bundle size, CDN & privacy audit
 │   ├── src/
-│   │   ├── components/        # Workspace, Preview, Print Sandbox, ID-Card Composer
+│   │   ├── components/        # Workspace, ErrorBoundary, Preview, Print Sandbox, ID-Card Composer
 │   │   ├── hooks/             # useSignaling.js, useWebRTC.js
 │   │   └── utils/             # transferProtocol.js, printComposer.js, roomHash.js
 │   ├── tests/                 # Protocol, print math, roomHash & zero-trace storage tests

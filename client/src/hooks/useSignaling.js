@@ -32,6 +32,8 @@ export function useSignaling() {
   const intentionalCloseRef = useRef(false);
   const hasErrorRef = useRef(false);
   const listenersRef = useRef(new Set());
+  const roomCodeRef = useRef(null);
+  const roleRef = useRef(null);
 
   const [status, setStatus] = useState("disconnected");
   const [roomCode, setRoomCode] = useState(null);
@@ -39,6 +41,11 @@ export function useSignaling() {
   const [expiresAt, setExpiresAt] = useState(null);
   const [role, setRole] = useState(null);
   const [error, setError] = useState(null);
+
+  useEffect(() => {
+    roomCodeRef.current = roomCode;
+    roleRef.current = role;
+  }, [roomCode, role]);
 
   const setErrorState = useCallback((nextError) => {
     hasErrorRef.current = Boolean(nextError);
@@ -72,6 +79,8 @@ export function useSignaling() {
   }, []);
 
   const resetRoomState = useCallback(() => {
+    roomCodeRef.current = null;
+    roleRef.current = null;
     setRoomCode(null);
     setPeerCount(0);
     setExpiresAt(null);
@@ -247,9 +256,17 @@ export function useSignaling() {
           intentionalCloseRef.current = false;
           return;
         }
+        const hadActiveRoom = Boolean(roomCodeRef.current || roleRef.current);
         resetRoomState();
         emitEvent({ type: "room-closed", reason: "DISCONNECTED" });
-        if (!hasErrorRef.current) {
+        if (!hasErrorRef.current && hadActiveRoom) {
+          setErrorState({
+            code: "CONNECTION_LOST",
+            message:
+              "Signaling connection dropped unexpectedly. Reconnect or create a new room to continue.",
+          });
+        }
+        if (!hasErrorRef.current || hadActiveRoom) {
           setStatus("disconnected");
         }
       });
